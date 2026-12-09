@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111317">
+<meta name="robots" content="noindex">
+<title>The notifications key</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { padding: 20px 18px 60px; }
+  main { max-width: 620px; margin-inline: auto; font-size: 16px; line-height: 1.5; }
+  h1 { font-size: 22px; line-height: 1.25; margin: 8px 0 6px; }
+  ol { padding-inline-start: 22px; }
+  li { margin: 14px 0; }
+  .box {
+    display: flex; gap: 8px; align-items: center; margin-top: 8px; padding: 8px 10px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  }
+  .box code { flex: 1; min-width: 0; font: 14px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
+  .box button, #make {
+    min-height: 44px; padding: 0 16px; border-radius: var(--radius); cursor: pointer;
+    border: 1.5px solid var(--accent); background: var(--bg); color: var(--accent); font: 600 15px/1.2 system-ui, sans-serif;
+  }
+  #make { background: var(--accent); color: var(--on-accent); }
+  a { color: var(--accent); }
+  .muted { font-size: 14px; }
+  #err { color: var(--flag); }
+</style>
+</head>
+<body>
+<main>
+  <h1>The key for the Desk’s notifications</h1>
+  <p>The Desk sends notifications to your phones from the data repo. To do that it signs each one with a key that only the repo holds. This page makes that key. It is made here, in this browser, and is sent nowhere; saving it in the repo is yours to do, once, for both of you.</p>
+  <p><button type="button" id="make">Make the key</button></p>
+  <p id="err" role="alert" hidden></p>
+
+  <ol id="steps" hidden>
+    <li>Copy the key.
+      <div class="box"><code id="key"></code><button type="button" data-copy="key">Copy</button></div>
+    </li>
+    <li>Open <a id="secret-link" target="_blank" rel="noopener noreferrer">the data repo’s “New secret” page</a> on GitHub (Settings, then Secrets and variables, then Actions, then New repository secret).</li>
+    <li>In <b>Name</b>, put exactly this.
+      <div class="box"><code id="name">PUSH_PRIVATE_KEY</code><button type="button" data-copy="name">Copy</button></div>
+    </li>
+    <li>Paste the key into <b>Secret</b> and press <b>Add secret</b>.</li>
+    <li>Close this page. Then, on each phone: open the app, go to the Desk, and tap <b>Turn on notifications</b>. The first tap can take two minutes; after it a test notification arrives.</li>
+  </ol>
+  <p class="muted" id="after" hidden>GitHub never shows a saved secret again, and nobody needs to see it again. If the key is ever lost or replaced, make a new one here, save it over the old one, and tap <b>Send a test</b> in the app once; each device then signs up again by itself the next time its app is opened.</p>
+</main>
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const host = location.hostname;
+  const owner = host.endsWith('.github.io') ? host.slice(0, -'.github.io'.length) : 'stand-in-name';
+  $('secret-link').href = `https://github.com/${owner}/tasks-data/settings/secrets/actions/new`;
+
+  $('make').addEventListener('click', async () => {
+    try {
+      const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+      const jwk = await crypto.subtle.exportKey('jwk', pair.privateKey);
+      if (!/^[A-Za-z0-9_-]{43}$/.test(jwk.d)) throw new Error('the browser made a key of an unexpected shape');
+      $('key').textContent = jwk.d;
+      $('steps').hidden = false;
+      $('after').hidden = false;
+      $('make').textContent = 'Make another instead';
+      $('err').hidden = true;
+    } catch (e) {
+      $('err').textContent = `This browser couldn’t make the key (${e.message}). Try Chrome, Edge or Safari on a computer.`;
+      $('err').hidden = false;
+    }
+  });
+
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-copy]');
+    if (!b) return;
+    const text = $(b.dataset.copy).textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      b.textContent = 'Copied';
+    } catch {
+      // No clipboard access: select it, so Ctrl+C or a long press copies it.
+      const r = document.createRange();
+      r.selectNodeContents($(b.dataset.copy));
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      b.textContent = 'Selected';
+    }
+    setTimeout(() => { b.textContent = 'Copy'; }, 2000);
+  });
+</script>
+</body>
+</html>
