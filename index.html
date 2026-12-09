@@ -9,6 +9,7 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="desk.css">
 </head>
 <body>
 
@@ -17,6 +18,7 @@
   <div id="lists" class="seg" role="group" aria-label="Which list">
     <button type="button" id="list-tasks" class="seg-btn" aria-pressed="true">Tasks</button>
     <button type="button" id="list-people" class="seg-btn" aria-pressed="false">People</button>
+    <button type="button" id="list-desk" class="seg-btn" aria-pressed="false">Desk<b id="desk-n" class="desk-n" hidden></b></button>
   </div>
   <div id="who" class="seg" role="group" aria-label="Whose tasks">
     <button type="button" id="who-all" class="seg-btn" aria-pressed="true">All</button>
@@ -69,6 +71,8 @@
 <main id="plist" class="list" hidden></main>
 
 <p id="pempty" class="empty" hidden></p>
+
+<main id="dlist" class="desk" hidden></main>
 
 <div id="dragbar" class="dragbar" hidden>
   <span>Reorder mode — drag to move</span>
@@ -212,5 +216,6 @@
 </dialog>
 
 <script type="module" src="app.js"></script>
+<script type="module" src="desk.js"></script>
 </body>
 </html>
