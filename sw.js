@@ -1,6 +1,6 @@
 // App-shell cache. Bump CACHE whenever the shell changes — the old cache is
 // dropped on activate, so the phone can't get stuck on a stale build.
-const CACHE = 'tasks-v7';
+const CACHE = 'tasks-v8';
 
 const SHELL = [
   './',
@@ -17,6 +17,7 @@ const SHELL = [
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/badge-96.png',
 ];
 
 self.addEventListener('install', (e) => {
@@ -68,11 +69,11 @@ self.addEventListener('push', (e) => {
   }
   const tab = d.tab === 'updates' ? 'updates' : 'decisions';
   e.waitUntil(
-    self.registration.showNotification(String(d.title || 'The desk'), {
+    self.registration.showNotification(String(d.title || 'Tandem'), {
       body: String(d.body || ''),
       tag: d.tag ? String(d.tag) : undefined,
       icon: './icons/icon-192.png',
-      badge: './icons/icon-192.png',
+      badge: './icons/badge-96.png',
       data: { tab },
     })
   );

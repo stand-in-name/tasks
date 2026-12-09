@@ -1,7 +1,7 @@
 {
-  "name": "Tasks",
-  "short_name": "Tasks",
-  "description": "Our shared task list, by topic and owner.",
+  "name": "Tandem",
+  "short_name": "Tandem",
+  "description": "Gur and Gal's window on the organization: tasks, people and the desk.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
