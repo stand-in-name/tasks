@@ -1,6 +1,6 @@
-# Tasks
+# Tandem
 
-Our shared task list, and next to it our People list: one board by topic and owner, and the people we want to talk to. It's a web app you add to your phone's home screen; the tasks and the people themselves live in a private repo.
+Our shared task list, our People list, and the Desk where the organization asks us for decisions and tells us what it did: one board by topic and owner, the people we want to talk to, and what waits for us. (Called Tasks until 9 Dec 2026.) It's a web app you add to your phone's home screen; the tasks and the people themselves live in a private repo.
 
 **App:** https://stand-in-name.github.io/tasks/ · **Data:** `stand-in-name/tasks-data` → `tasks.json` and `people.json` (private)
 
@@ -132,11 +132,26 @@ index.html  app.js      UI wiring; holds no rules of its own
             people.js   the People rules: the same, plus who is due
             store.js    GitHub's Contents API, and saving without overwriting
             sync.js     offline queue, debounced saves, polling for changes
-            sw.js       caches the app itself, never the data
+            sw.js       caches the app itself, never the data; shows notifications
+            desk.js     the Desk: decisions that wait for us, updates on what was done
+            push.js     turns this device's notifications on and off
+push-key.html           makes the notifications key, once (see below)
 tools/      tasks.py    the task tool; mirrors logic.js, and holds the shared backends
             people.py   the People tool; mirrors people.js
             make_icons.py
 tests/      suite.js    logic, storage and sync checks, run in the browser
             test_ui.py, test_people_ui.py    UI flows on both phones
             test_cli.py, test_people_cli.py  the command-line tools
+            test_desk.py, test_push.py       the Desk and its notifications
 ```
+
+## The Desk and notifications
+
+The Desk is a third list. It shows `desk.json` of the data repo (decisions that wait for one of us, and updates on what Claude and the organization did) and saves our answers and what we have read to `desk-state.json`. The data repo's `CLAUDE.md` says how the file is written.
+
+The app has no server, so a notification is sent by the data repo itself: an Action there (its "clerk") runs when the Desk changes and sends what is due to each phone. Two things ring: a decision that blocks work now, and an alarm from the organization. To set it up:
+
+1. Once, for both of us: open `push-key.html` on a computer and follow its five steps. It makes a key in the browser and has you save it as the data repo's `PUSH_PRIVATE_KEY` secret.
+2. On each phone: open the Desk and tap **Turn on notifications**. A test notification follows within a minute. On an iPhone the app has to be on the Home Screen first (Share, then Add to Home Screen) and opened from there.
+
+The tests replace the browser's push service with a stand-in, so they cover what the app writes and how it opens from a notification, not the delivery itself; that can only be tried on a real phone.
