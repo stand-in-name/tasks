@@ -18,6 +18,20 @@ body[data-desk] { padding-bottom: calc(40px + var(--safe-b)); }
   background: var(--surface); border: 1px solid var(--line); font-size: 14px;
 }
 
+.desk-push { display: flex; flex-direction: column; gap: 8px; font-size: 14.5px; }
+.desk-push p { margin: 0; }
+.desk-push.top {
+  margin: 0 0 12px; padding: 12px 14px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--line);
+}
+.desk-push.quiet { margin: 28px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
+.desk-push-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.desk-push-acts .link { min-height: 36px; padding: 0; font-size: 14px; text-decoration: underline; }
+.desk-push-acts [disabled] { opacity: .45; }
+.desk-push-note { color: var(--accent); }
+.desk-push-err { color: var(--flag); }
+.desk a { color: var(--accent); overflow-wrap: anywhere; }
+
 .desk-sum { margin: 6px 0 4px; font-size: 16px; }
 .desk-sum b { font-weight: 650; }
 .desk-hot { color: var(--flag); }
