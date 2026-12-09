@@ -53,6 +53,8 @@ def test_desk_sorts_by_what_blocks_and_hides_the_lists(pages):
     assert pg.get_attribute("#desk-n", "data-hot") == "true"
     assert pg.is_hidden("#list") and pg.is_hidden("#add") and pg.is_hidden("#tfilters")
     assert pg.get_attribute("#list-tasks", "aria-pressed") == "false"
+    pg.wait_for_timeout(100)  # let the observer of the bar run
+    assert pg.get_attribute("#list-desk", "aria-pressed") == "true"
     assert "3 things wait for you, about 21 minutes" in pg.text_content(".desk-sum")
     assert "1 blocks work now" in pg.text_content(".desk-sum")
     assert titles(pg, ".desk-card") == [
@@ -64,6 +66,7 @@ def test_desk_sorts_by_what_blocks_and_hides_the_lists(pages):
     pg.evaluate("() => window.__tasks.render()")
     pg.wait_for_function("() => document.getElementById('list-tasks').getAttribute('aria-pressed') === 'false'")
     assert pg.is_hidden("#list")
+    assert pg.get_attribute("#list-desk", "aria-pressed") == "true"
     # Back to the tasks, and the desk is gone.
     pg.click("#list-tasks")
     assert pg.is_hidden("#dlist") and pg.is_visible("#add")

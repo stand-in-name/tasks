@@ -1,61 +1,61 @@
-"""Generate the PWA icons. Android will not offer 'Install app' without a
-192px and a 512px PNG, and it crops a non-maskable icon into a circle, so a
-maskable variant with a safe centre is generated too."""
+"""Generate the app's icons: the Tandem mark, two rings for the two founders
+and, filled, the part they share, which is the organization.
+
+Android will not offer 'Install app' without a 192px and a 512px PNG, and it
+crops a non-maskable icon into a circle, so a maskable variant with a safe
+centre is generated too. The badge is the small mark in the status bar and on
+a notification: Android draws only its shape, so it is white on transparent.
+
+Run: python tools/make_icons.py"""
 
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
-# Dark teal, so the shared board is never mistaken for a personal list on
-# the home screen.
-BG = (13, 59, 55)
-LINE = (232, 245, 243)
-FLAG = (251, 191, 36)
+BG = (154, 52, 18)        # #9a3412, the rust of the mark
+MARK = (255, 255, 255)
 OUT = Path(__file__).resolve().parent.parent / "icons"
+SS = 4  # draw large, then shrink: smooth edges without an SVG renderer
 
 
-def draw_mark(size: int, inset: float) -> Image.Image:
-    """A three-row list; the top row carries the flag triangle."""
-    img = Image.new("RGBA", (size, size), BG + (255,))
-    d = ImageDraw.Draw(img)
-
-    pad = size * inset
-    span = size - 2 * pad
-    row_h = span * 0.11
-    gap = (span - 3 * row_h) / 2
-    tri = row_h * 1.5
-    text_x = pad + tri + span * 0.10
-
-    for i in range(3):
-        y = pad + i * (row_h + gap)
-        if i == 0:
-            d.polygon(
-                [(pad, y + row_h), (pad + tri / 2, y - row_h * 0.35), (pad + tri, y + row_h)],
-                fill=FLAG,
-            )
-        else:
-            r = row_h / 2
-            cx = pad + tri / 2
-            d.ellipse([cx - r, y, cx + r, y + row_h], fill=LINE + (110,))
-        d.rounded_rectangle(
-            [text_x, y, pad + span, y + row_h],
-            radius=row_h / 2,
-            fill=LINE + (255 if i == 0 else 150,),
-        )
-    return img
+def mark(size: int, scale: float, color, bg=None) -> Image.Image:
+    """The mark on a square of `size`, drawn in a 48-unit box that takes up
+    `scale` of the square, centred."""
+    S = size * SS
+    u = S * scale / 48            # one unit of the 48-unit design
+    ox = oy = (S - 48 * u) / 2
+    P = lambda x, y: (ox + x * u, oy + y * u)
+    shape = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(shape)
+    r, w = 11 * u, 3 * u
+    for cx in (19, 29):
+        x, y = P(cx, 24)
+        d.ellipse([x - r - w / 2, y - r - w / 2, x + r + w / 2, y + r + w / 2], outline=255, width=round(w))
+    # The lens: where the two discs overlap.
+    discs = []
+    for cx in (19, 29):
+        m = Image.new("L", (S, S), 0)
+        x, y = P(cx, 24)
+        ImageDraw.Draw(m).ellipse([x - r, y - r, x + r, y + r], fill=255)
+        discs.append(m)
+    shape = ImageChops.lighter(shape, ImageChops.multiply(*discs))
+    out = Image.new("RGBA", (S, S), (bg + (255,)) if bg else (0, 0, 0, 0))
+    out.paste(Image.new("RGBA", (S, S), color + (255,)), (0, 0), shape)
+    return out.resize((size, size), Image.LANCZOS)
 
 
-def main() -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    # 0.18 inset for normal icons; 0.28 keeps the maskable art inside the
-    # circle Android crops to.
-    for name, size, inset in [
-        ("icon-192.png", 192, 0.18),
-        ("icon-512.png", 512, 0.18),
-        ("icon-maskable-512.png", 512, 0.28),
-    ]:
-        img = draw_mark(size * 4, inset).resize((size, size), Image.LANCZOS)
-        img.save(OUT / name)
-        print(f"wrote {OUT / name} ({size}x{size})")
+def small(img: Image.Image) -> Image.Image:
+    """A few shades are all the mark has: a palette keeps each file a few KB."""
+    return img.quantize(colors=24, method=Image.FASTOCTREE) if img.mode == "RGBA" else img.quantize(colors=24)
+
+
+def main():
+    OUT.mkdir(exist_ok=True)
+    small(mark(192, 0.72, MARK, BG)).save(OUT / "icon-192.png")
+    small(mark(512, 0.72, MARK, BG)).save(OUT / "icon-512.png")
+    small(mark(512, 0.56, MARK, BG)).save(OUT / "icon-maskable-512.png")  # inside the 80% safe circle
+    small(mark(180, 0.72, MARK, BG).convert("RGB")).save(OUT / "apple-touch-icon.png")  # iOS: no transparency
+    small(mark(96, 0.95, MARK)).save(OUT / "badge-96.png")
+    print("wrote", ", ".join(sorted(p.name for p in OUT.glob("*.png"))))
 
 
 if __name__ == "__main__":
