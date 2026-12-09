@@ -1,6 +1,6 @@
 // App-shell cache. Bump CACHE whenever the shell changes — the old cache is
 // dropped on activate, so the phone can't get stuck on a stale build.
-const CACHE = 'tasks-v9';
+const CACHE = 'tasks-v10';
 
 const SHELL = [
   './',
@@ -12,6 +12,7 @@ const SHELL = [
   './store.js',
   './sync.js',
   './desk.js',
+  './dash.js',
   './push.js',
   './desk.css',
   './manifest.webmanifest',

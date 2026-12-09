@@ -1,10 +1,12 @@
-// The founders' desk: what waits for a founder to decide or do, and what Claude
-// and the organization did. A third list beside Tasks and People, in two files
-// of the data repo:
+// The founders' desk: what waits for a founder to decide or do, what Claude
+// and the organization did, and how the organization stands. A third list
+// beside Tasks and People, in three files of the data repo:
 //   desk.json        decisions and updates. Written by Claude and the
 //                    organization, only read here.
 //   desk-state.json  each founder's answers and what he has read. Written only
 //                    here, through the same store and sync engine as the lists.
+//   status.json      the organization's status, copied here by its hourly
+//                    pass. Only read here; the Dashboard tab (dash.js) shows it.
 // Turning this device's notifications on and off is in push.js.
 // This module wires itself in and leaves app.js alone: it shows and hides its
 // own <main>, and a body attribute hides the other two lists while it is open.
@@ -12,6 +14,7 @@
 import { GitHubStore, LocalStore } from './store.js';
 import { Sync } from './sync.js';
 import { createPush } from './push.js';
+import { STATUS_PATH, STATUS_CODEC, dashModel, renderDash } from './dash.js';
 
 const DESK_PATH = 'desk.json';
 const STATE_PATH = 'desk-state.json';
@@ -126,9 +129,11 @@ function boot() {
   const get = (k) => { try { return LS.getItem(k); } catch { return null; } };
   const set = (k, v) => { try { LS.setItem(k, v); } catch { /* blocked: the view just won't be remembered */ } };
 
-  // A notification opens the app as ?desk=decisions or ?desk=updates.
+  // A notification opens the app as ?desk=decisions or ?desk=updates; a link
+  // may also name ?desk=dashboard.
+  const TABS = ['decisions', 'updates', 'dashboard'];
   const asked = new URLSearchParams(location.search).get('desk');
-  if (asked === 'decisions' || asked === 'updates') {
+  if (TABS.includes(asked)) {
     set('tasks.desk', '1');
     set('desk.tab', asked);
     try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* the address just keeps its tail */ }
@@ -139,7 +144,7 @@ function boot() {
 
   const view = {
     active: get('tasks.desk') === '1',
-    tab: get('desk.tab') === 'updates' ? 'updates' : 'decisions',
+    tab: TABS.includes(get('desk.tab')) ? get('desk.tab') : 'decisions',
     filter: 'all',
     showRead: false,
     editing: {},
@@ -171,13 +176,15 @@ function boot() {
 
   let desk;
   let state;
+  let status;
   function start() {
     const pending = state ? state.pending : null;
     desk = makeSync(DESK_PATH, DESK_CODEC, { mirror: 'desk.mirror', queue: 'desk.queue' }, 'desk.local');
     state = makeSync(STATE_PATH, STATE_CODEC, { mirror: 'desk.state.mirror', queue: 'desk.state.queue' }, 'desk.state.local');
+    status = makeSync(STATUS_PATH, STATUS_CODEC, { mirror: 'desk.status.mirror', queue: 'desk.status.queue' }, 'desk.status.local');
     if (pending) state.pending = pending;
-    for (const s of [desk, state]) s.addEventListener('state', render);
-    return Promise.all([desk.start(), state.start()]).then(render).then(() => { if (connected()) push.check(); });
+    for (const s of [desk, state, status]) s.addEventListener('state', render);
+    return Promise.all([desk.start(), state.start(), status.start()]).then(render).then(() => { if (connected()) push.check(); });
   }
 
   // --- small DOM helper: text only ever goes in as text ---
@@ -266,20 +273,39 @@ function boot() {
     }
     view.deferred = false;
 
+    const dm = dashModel(status.state, { now: Date.now(), who, decisions: d.waiting.length, hot });
     const tabs = h('div', { class: 'seg desk-tabs', role: 'group', 'aria-label': 'Desk view' }, [
       tabButton('decisions', 'Decisions', d.waiting.length),
       tabButton('updates', 'Updates', u.unread.length),
+      tabButton('dashboard', 'Dashboard', null, dm.health),
     ]);
-    const body = view.tab === 'updates' ? updatesView(u, who) : decisionsView(d, who, hot);
+    const body = view.tab === 'dashboard' ? renderDash(h, dm, { openDecisions: () => showTab('decisions'), openTasks })
+      : view.tab === 'updates' ? updatesView(u, who) : decisionsView(d, who, hot);
     const top = pushPanel(true);
     box.replaceChildren(tabs, ...notices(), ...(top ? [top] : []), body, ...(top ? [] : [pushPanel(false)].filter(Boolean)));
   }
 
-  function tabButton(id, label, n) {
+  function showTab(id) {
+    view.tab = id;
+    set('desk.tab', id);
+    render();
+  }
+
+  // The Dashboard's button carries the health as a coloured mark, not a count.
+  function tabButton(id, label, n, health) {
     return h('button', {
-      type: 'button', class: 'seg-btn', 'aria-pressed': String(view.tab === id),
-      onclick: () => { view.tab = id; set('desk.tab', id); render(); },
-    }, [label, ' ', h('b', { class: 'desk-count', text: n })]);
+      type: 'button', class: 'seg-btn', id: `desk-tab-${id}`, 'aria-pressed': String(view.tab === id),
+      onclick: () => showTab(id),
+    }, [label, ' ', health
+      ? h('b', { class: `dash-mark ${health.level}`, title: health.word, 'aria-label': health.word })
+      : h('b', { class: 'desk-count', text: n })]);
+  }
+
+  // From the Dashboard to the founder's own tasks.
+  function openTasks() {
+    $('list-tasks').click();
+    const mine = $('who-mine');
+    if (mine && mine.getAttribute('aria-pressed') !== 'true') mine.click();
   }
 
   function notices() {
@@ -484,6 +510,7 @@ function boot() {
 
   function refresh() {
     for (const s of [desk, state]) { s.refresh(); s.flushSoon(0); }
+    status.refresh();
   }
 
   // Saving the settings may change the token or who "me" is: start again on it.
@@ -494,7 +521,7 @@ function boot() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', (e) => {
       const tab = e.data && e.data.desk;
-      if (tab !== 'decisions' && tab !== 'updates') return;
+      if (!TABS.includes(tab)) return;
       view.tab = tab;
       set('desk.tab', tab);
       if (view.active) { render(); refresh(); } else setActive(true);
@@ -502,11 +529,16 @@ function boot() {
   }
   window.addEventListener('online', refresh);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
-  setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
+  setInterval(() => {
+    if (document.hidden) return;
+    refresh();
+    // The health line also ages by itself: a status nobody renews turns red.
+    if (view.active && view.tab === 'dashboard') render();
+  }, POLL_MS);
 
   start();
   apply();
 
   // Exposed for the test harness only.
-  window.__desk = { get desk() { return desk; }, get state() { return state; }, view, render, push };
+  window.__desk = { get desk() { return desk; }, get state() { return state; }, get status() { return status; }, view, render, push };
 }

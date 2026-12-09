@@ -134,6 +134,7 @@ index.html  app.js      UI wiring; holds no rules of its own
             sync.js     offline queue, debounced saves, polling for changes
             sw.js       caches the app itself, never the data; shows notifications
             desk.js     the Desk: decisions that wait for us, updates on what was done
+            dash.js     the Desk's Dashboard tab: how the organization stands
             push.js     turns this device's notifications on and off
 push-key.html           makes the notifications key, once (see below)
 tools/      tasks.py    the task tool; mirrors logic.js, and holds the shared backends
@@ -143,11 +144,14 @@ tests/      suite.js    logic, storage and sync checks, run in the browser
             test_ui.py, test_people_ui.py    UI flows on both phones
             test_cli.py, test_people_cli.py  the command-line tools
             test_desk.py, test_push.py       the Desk and its notifications
+            test_dashboard.py                the Desk's Dashboard tab
 ```
 
 ## The Desk and notifications
 
 The Desk is a third list. It shows `desk.json` of the data repo (decisions that wait for one of us, and updates on what Claude and the organization did) and saves our answers and what we have read to `desk-state.json`. The data repo's `CLAUDE.md` says how the file is written.
+
+Its third tab, **Dashboard**, shows how the organization stands, from `status.json` of the data repo, which the organization's hourly pass copies there (the app's token reaches no other repo). Top to bottom: one health line with a colour, a shape and a word (Working, Slow, Stalled, Stopped, or No news when no status has arrived for two hours), with its details one tap away; what waits for you, with the way to Decisions and to your tasks; the stage as a line of milestones and the open bets on the direction as their questions; what is running now and what is ready next, in the goals' own words; what it did in our place and how often it changed its own plan; the other founder's count; and the workings, folded away. The tab only reads: nothing is written from it. `?desk=dashboard` in the address opens it.
 
 The app has no server, so a notification is sent by the data repo itself: an Action there (its "clerk") runs when the Desk changes and sends what is due to each phone. Two things ring: a decision that blocks work now, and an alarm from the organization. To set it up:
 
