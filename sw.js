@@ -1,6 +1,6 @@
 // App-shell cache. Bump CACHE whenever the shell changes — the old cache is
 // dropped on activate, so the phone can't get stuck on a stale build.
-const CACHE = 'tasks-v11';
+const CACHE = 'tasks-v12';
 
 const SHELL = [
   './',
@@ -68,7 +68,7 @@ self.addEventListener('push', (e) => {
   } catch {
     d = { body: e.data ? e.data.text() : '' };
   }
-  const tab = d.tab === 'updates' ? 'updates' : 'decisions';
+  const tab = ['updates', 'tasks'].includes(d.tab) ? d.tab : 'decisions';
   e.waitUntil(
     self.registration.showNotification(String(d.title || 'Tandem'), {
       body: String(d.body || ''),
@@ -80,11 +80,12 @@ self.addEventListener('push', (e) => {
   );
 });
 
-// A tap opens the desk on the tab the message named: in the app if it is
+// A tap opens the desk on the tab the message named (or Tasks, for a task): in the app if it is
 // already open, in a new window of it otherwise.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const tab = e.notification.data && e.notification.data.tab === 'updates' ? 'updates' : 'decisions';
+  const asked = e.notification.data && e.notification.data.tab;
+  const tab = ['updates', 'tasks'].includes(asked) ? asked : 'decisions';
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       const open = list.find((c) => c.url.startsWith(self.registration.scope));
