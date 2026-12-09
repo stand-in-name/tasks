@@ -1,0 +1,122 @@
+/* The founders' desk. Importance shows as a left stripe and as size:
+   red blocks work now, amber is this week, grey can wait. */
+
+body[data-desk] :is(#tfilters, #list, #add, #pfilters, #plist, #padd, #empty, #pempty, #who, #dragbar) { display: none !important; }
+body[data-desk] { padding-bottom: calc(40px + var(--safe-b)); }
+
+.desk-n {
+  display: inline-block; min-width: 18px; margin-inline-start: 5px; padding: 2px 5px;
+  border-radius: 9px; background: var(--line); color: var(--text); font-size: 11px; line-height: 1.2;
+}
+.desk-n[data-hot="true"] { background: var(--flag); color: #fff; }
+
+.desk { padding: 10px 14px 0; max-width: 720px; margin-inline: auto; }
+.desk-tabs { margin-bottom: 10px; }
+.desk-count { font-weight: 600; font-size: 12px; color: var(--muted); }
+.desk-note {
+  margin: 0 0 10px; padding: 10px 12px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--line); font-size: 14px;
+}
+
+.desk-sum { margin: 6px 0 4px; font-size: 16px; }
+.desk-sum b { font-weight: 650; }
+.desk-hot { color: var(--flag); }
+
+.desk-band { display: flex; align-items: baseline; gap: 10px; margin: 22px 0 8px; }
+.desk-band h2 { margin: 0; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.desk-band.w1 h2 { color: var(--flag); }
+.desk-band.w2 h2 { color: var(--wait); }
+
+.desk-cards { display: flex; flex-direction: column; gap: 10px; }
+.desk-card, .desk-up {
+  display: flex; flex-direction: column; gap: 9px; padding: 14px;
+  background: var(--bg); border: 1px solid var(--line); border-inline-start: 5px solid var(--stale);
+  border-radius: var(--radius);
+}
+.desk-card.w1, .desk-up.w1 { border-inline-start-color: var(--flag); }
+.desk-card.w2 { border-inline-start-color: var(--wait); }
+.desk-up.w2 { border-inline-start-color: var(--accent); }
+.desk-card h3, .desk-up h3 { margin: 0; font-size: 18px; line-height: 1.25; font-weight: 650; }
+.desk-card.w3 h3, .desk-card.small h3 { font-size: 15.5px; }
+.desk-card p, .desk-up p { margin: 0; }
+
+.desk-chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--muted); }
+.desk-chips span { padding: 1px 8px; border: 1px solid var(--line); border-radius: 10px; white-space: nowrap; }
+.desk-chips .hard { color: var(--flag); border-color: var(--flag); }
+
+.desk-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 14.5px; }
+.desk-facts dt { color: var(--muted); }
+.desk-facts dd { margin: 0; }
+@media (max-width: 480px) {
+  .desk-facts { grid-template-columns: 1fr; }
+  .desk-facts dt { margin-top: 4px; }
+}
+
+.desk-more { font-size: 14.5px; }
+.desk-more summary { min-height: 32px; display: flex; align-items: center; color: var(--accent); font-weight: 600; cursor: pointer; }
+.desk-more p { margin-top: 6px; white-space: pre-line; overflow-wrap: anywhere; }
+
+.desk-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.desk-opt {
+  min-height: 44px; padding: 0 14px; border-radius: var(--radius);
+  border: 1.5px solid var(--accent); background: var(--bg); color: var(--accent);
+  font: 600 15px/1.2 system-ui, sans-serif; cursor: pointer; text-align: start;
+}
+.desk-opt:active { background: var(--accent); color: var(--on-accent); }
+.desk-opt[disabled] { opacity: .45; cursor: default; }
+.desk-notebox {
+  width: 100%; min-height: 44px; padding: 9px 11px; resize: vertical;
+  font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.desk-notebox:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+.desk-ans { font-size: 15px; }
+.desk-ans b { color: var(--accent); }
+.desk-other { font-size: 14px; color: var(--muted); }
+.desk-change { align-self: flex-start; min-height: 32px; padding: 0; font-size: 14px; text-decoration: underline; }
+.desk-waits {
+  padding: 7px 10px; border-radius: 8px; font-size: 14.5px;
+  background: color-mix(in srgb, var(--wait) 14%, var(--bg)); color: var(--wait);
+}
+
+.desk-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
+.desk-filt {
+  min-height: 36px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--muted);
+  font: 600 13px/1 system-ui, sans-serif; cursor: pointer;
+}
+.desk-filt[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+.desk-upbar { display: flex; justify-content: flex-end; gap: 4px; }
+.desk-upbar .link { min-height: 36px; font-size: 14px; }
+.desk-day { margin: 18px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+.desk-up .kind { font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.desk-up.w1 .kind { color: var(--flag); }
+.desk-up.w2 .kind { color: var(--accent); }
+.desk-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted); }
+.desk-text { white-space: pre-line; font-size: 15px; overflow-wrap: anywhere; }
+.desk-up.w3 { padding: 9px 14px; gap: 3px; background: transparent; }
+.desk-up.w3 h3 { font-size: 15px; font-weight: 600; }
+.desk-up.w3 .desk-text { font-size: 14px; color: var(--muted); }
+.desk-up.read { opacity: .6; }
+.desk-mark {
+  align-self: flex-start; min-height: 36px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--line); background: transparent; color: var(--muted);
+  font: 600 13px/1 system-ui, sans-serif; cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desk-opt:hover { background: var(--accent); color: var(--on-accent); }
+  .desk-opt[disabled]:hover { background: var(--bg); color: var(--accent); }
+  .desk-mark:hover, .desk-filt:hover { border-color: var(--accent); color: var(--accent); }
+  .desk-filt[aria-pressed="true"]:hover { color: var(--bg); }
+}
+
+/* Three lists share the bar. On a phone the buttons give up their minimum
+   width, so the bar still fits beside All | Mine, the status and the gear. */
+@media (max-width: 480px) {
+  .bar { gap: 6px; padding-inline: 10px; }
+  .bar .seg-btn { min-width: 0; padding: 0 9px; }
+  .bar .icon-btn { min-width: 40px; }
+}
