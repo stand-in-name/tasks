@@ -133,6 +133,12 @@ function boot() {
   // may also name ?desk=dashboard.
   const TABS = ['decisions', 'updates', 'dashboard'];
   const asked = new URLSearchParams(location.search).get('desk');
+  // A task that blocks work rings as ?desk=tasks: app.js shows Tasks, the desk stays shut.
+  if (asked === 'tasks') {
+    set('tasks.desk', '0');
+    set('tasks.list', 'tasks');
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* the address just keeps its tail */ }
+  }
   if (TABS.includes(asked)) {
     set('tasks.desk', '1');
     set('desk.tab', asked);
@@ -521,6 +527,7 @@ function boot() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', (e) => {
       const tab = e.data && e.data.desk;
+      if (tab === 'tasks') { $('list-tasks').click(); return; }
       if (!TABS.includes(tab)) return;
       view.tab = tab;
       set('desk.tab', tab);

@@ -38,7 +38,8 @@ function write(key, val) {
 // at is a property of the moment, not of the data, and syncing it would mean a
 // commit every time you tap a chip.
 const view = {
-  list: get('tasks.list') === 'people' ? 'people' : 'tasks',
+  // A notification about a task opens the app as ?desk=tasks: show Tasks.
+  list: new URLSearchParams(location.search).get('desk') === 'tasks' ? 'tasks' : get('tasks.list') === 'people' ? 'people' : 'tasks',
   filters: read('tasks.filters', { flagged: true, normal: true, waiting: true }),
   collapsed: read('tasks.collapsed', {}),
   who: get('tasks.who') === 'mine' ? 'mine' : 'all',
@@ -209,7 +210,9 @@ function taskRow(task, now, ownerShown) {
   const done = document.createElement('button');
   done.type = 'button';
   done.className = 'done-btn';
-  done.setAttribute('aria-label', 'Done');
+  // A task is something you do: the circle says you did it, never that you will.
+  done.setAttribute('aria-label', 'I did it');
+  done.title = 'I did it';
   done.addEventListener('click', () => completeTask(task));
 
   const text = document.createElement('button');
