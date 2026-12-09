@@ -1068,8 +1068,31 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(() => { if (!document.hidden) both((s) => s.refresh()); }, POLL_MS);
 
+// Updates. A home-screen app is resumed, not reloaded, so on its own it could
+// keep showing an old build for days. On every return to the app we ask for a
+// new sw.js; when a new one takes over, the page reloads to the new build,
+// but never under someone typing: then it waits for the next return.
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  const hadController = !!navigator.serviceWorker.controller;
+  let reg = null;
+  let stale = false;
+  const typing = () => {
+    const el = document.activeElement;
+    return !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable);
+  };
+  const reloadIfStale = () => { if (stale && !typing()) location.reload(); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return; // first install: this page is already the newest build
+    stale = true;
+    if (!document.hidden) reloadIfStale();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    reloadIfStale();
+    if (reg) reg.update().catch(() => {});
+  });
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js')
+    .then((r) => { reg = r; }).catch(() => {}));
 }
 
 // Exposed for the test harness only.
