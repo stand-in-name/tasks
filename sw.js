@@ -1,6 +1,6 @@
 // App-shell cache. Bump CACHE whenever the shell changes — the old cache is
 // dropped on activate, so the phone can't get stuck on a stale build.
-const CACHE = 'tasks-v6';
+const CACHE = 'tasks-v7';
 
 const SHELL = [
   './',
@@ -12,6 +12,7 @@ const SHELL = [
   './store.js',
   './sync.js',
   './desk.js',
+  './push.js',
   './desk.css',
   './manifest.webmanifest',
   './icons/icon-192.png',
@@ -50,6 +51,46 @@ self.addEventListener('fetch', (e) => {
         })
         .catch(() => cached);
       return cached || network;
+    })
+  );
+});
+
+// --- notifications -------------------------------------------------------------
+// The data repo's clerk sends { title, body, tab, tag }. Every message is shown:
+// a phone stops delivering to an app that receives one and shows nothing.
+
+self.addEventListener('push', (e) => {
+  let d = {};
+  try {
+    d = e.data ? e.data.json() : {};
+  } catch {
+    d = { body: e.data ? e.data.text() : '' };
+  }
+  const tab = d.tab === 'updates' ? 'updates' : 'decisions';
+  e.waitUntil(
+    self.registration.showNotification(String(d.title || 'The desk'), {
+      body: String(d.body || ''),
+      tag: d.tag ? String(d.tag) : undefined,
+      icon: './icons/icon-192.png',
+      badge: './icons/icon-192.png',
+      data: { tab },
+    })
+  );
+});
+
+// A tap opens the desk on the tab the message named: in the app if it is
+// already open, in a new window of it otherwise.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const tab = e.notification.data && e.notification.data.tab === 'updates' ? 'updates' : 'decisions';
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => c.url.startsWith(self.registration.scope));
+      if (open && 'focus' in open) {
+        open.postMessage({ desk: tab });
+        return open.focus();
+      }
+      return self.clients.openWindow(`./?desk=${tab}`);
     })
   );
 });
