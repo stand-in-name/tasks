@@ -241,7 +241,8 @@ function boot() {
   // app.js re-renders on every sync and presses Tasks or People each time.
   new MutationObserver((records) => {
     if (!view.active) return;
-    for (const r of records) if (r.target.getAttribute('aria-pressed') === 'true') r.target.setAttribute('aria-pressed', 'false');
+    // Never the Desk's own button: it is the one that should stay pressed.
+    for (const r of records) if (r.target.id !== 'list-desk' && r.target.getAttribute('aria-pressed') === 'true') r.target.setAttribute('aria-pressed', 'false');
   }).observe($('lists'), { attributes: true, attributeFilter: ['aria-pressed'], subtree: true });
 
   // --- rendering ---
