@@ -5,11 +5,13 @@
 //                    organization, only read here.
 //   desk-state.json  each founder's answers and what he has read. Written only
 //                    here, through the same store and sync engine as the lists.
+// Turning this device's notifications on and off is in push.js.
 // This module wires itself in and leaves app.js alone: it shows and hides its
 // own <main>, and a body attribute hides the other two lists while it is open.
 
 import { GitHubStore, LocalStore } from './store.js';
 import { Sync } from './sync.js';
+import { createPush } from './push.js';
 
 const DESK_PATH = 'desk.json';
 const STATE_PATH = 'desk-state.json';
@@ -124,6 +126,14 @@ function boot() {
   const get = (k) => { try { return LS.getItem(k); } catch { return null; } };
   const set = (k, v) => { try { LS.setItem(k, v); } catch { /* blocked: the view just won't be remembered */ } };
 
+  // A notification opens the app as ?desk=decisions or ?desk=updates.
+  const asked = new URLSearchParams(location.search).get('desk');
+  if (asked === 'decisions' || asked === 'updates') {
+    set('tasks.desk', '1');
+    set('desk.tab', asked);
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* the address just keeps its tail */ }
+  }
+
   const WD = { 1: 'Blocks work now', 2: 'This week', 3: 'When you have time' };
   const WU = { 1: 'Know this', 2: 'To go over', 3: 'Small' };
 
@@ -157,6 +167,8 @@ function boot() {
     return new Sync({ store, storage: LS, codec, keys });
   }
 
+  const push = createPush({ config, me, storage: LS, onChange: () => { if (desk && state) render(); } });
+
   let desk;
   let state;
   function start() {
@@ -165,7 +177,7 @@ function boot() {
     state = makeSync(STATE_PATH, STATE_CODEC, { mirror: 'desk.state.mirror', queue: 'desk.state.queue' }, 'desk.state.local');
     if (pending) state.pending = pending;
     for (const s of [desk, state]) s.addEventListener('state', render);
-    return Promise.all([desk.start(), state.start()]).then(render);
+    return Promise.all([desk.start(), state.start()]).then(render).then(() => { if (connected()) push.check(); });
   }
 
   // --- small DOM helper: text only ever goes in as text ---
@@ -184,6 +196,19 @@ function boot() {
       e.appendChild(c.nodeType ? c : document.createTextNode(String(c)));
     }
     return e;
+  }
+
+  // Text with its https links made tappable. Everything else stays text.
+  function linked(text) {
+    const out = [];
+    let last = 0;
+    for (const m of String(text).matchAll(/https:\/\/[^\s<>"')\]]+/g)) {
+      const url = m[0].replace(/[.,;:!?]+$/, '');
+      out.push(text.slice(last, m.index), h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: url.replace(/^https:\/\//, '') }));
+      last = m.index + url.length;
+    }
+    out.push(text.slice(last));
+    return out;
   }
 
   // --- showing and hiding the desk ---
@@ -245,7 +270,8 @@ function boot() {
       tabButton('updates', 'Updates', u.unread.length),
     ]);
     const body = view.tab === 'updates' ? updatesView(u, who) : decisionsView(d, who, hot);
-    box.replaceChildren(tabs, ...notices(), body);
+    const top = pushPanel(true);
+    box.replaceChildren(tabs, ...notices(), ...(top ? [top] : []), body, ...(top ? [] : [pushPanel(false)].filter(Boolean)));
   }
 
   function tabButton(id, label, n) {
@@ -261,6 +287,42 @@ function boot() {
     else if (!me()) out.push(h('p', { class: 'desk-note', text: 'Tap ⚙ above and pick who you are, so your answers are saved under your name.' }));
     if (connected() && !desk.loaded && desk.status !== 'loading') out.push(h('p', { class: 'desk-note', text: 'The desk can’t be reached right now. What you see may be out of date.' }));
     return out;
+  }
+
+  // --- notifications on this device ---
+  // A box at the top while they are off and the founder has not said "not on
+  // this device"; otherwise one quiet line at the bottom.
+
+  function pushPanel(top) {
+    if (!connected() || !me()) return null;
+    const st = push.status();
+    const hidden = get('desk.pushHide') === '1';
+    const wantsTop = (st === 'off' || st === 'install') && !hidden;
+    if (top !== wantsTop) return null;
+    const busy = push.view.phase !== 'idle';
+    const btn = (id, label, fn, cls) => h('button', { type: 'button', id, class: cls || 'link', disabled: busy, text: label, onclick: fn });
+    const hide = (on) => () => { set('desk.pushHide', on ? '1' : '0'); render(); };
+    const kids = [];
+    const acts = [];
+    if (st === 'off') {
+      kids.push(h('p', { text: top ? 'Get a notification on this device when something blocks work, or when the organization raises an alarm.' : 'Notifications are off on this device.' }));
+      acts.push(btn('push-on', top ? 'Turn on notifications' : 'Turn on', () => push.turnOn(), top ? 'desk-opt' : 'link'));
+      if (top) acts.push(btn('push-hide', 'Not on this device', hide(true)));
+    } else if (st === 'install') {
+      kids.push(h('p', { text: top ? 'To get notifications on this iPhone, add this app to the Home Screen (the Share button, then Add to Home Screen) and open it from there.' : 'Notifications need this app on the Home Screen.' }));
+      acts.push(top ? btn('push-hide', 'Hide this', hide(true)) : btn('push-show', 'How', hide(false)));
+    } else if (st === 'on') {
+      kids.push(h('p', { text: 'Notifications are on for this device.' }));
+      acts.push(btn('push-test', 'Send a test', () => push.test()), btn('push-off', 'Turn off', () => push.turnOff()));
+    } else if (st === 'blocked') {
+      kids.push(h('p', { text: 'Notifications are blocked for this app in this device’s settings.' }));
+    } else {
+      kids.push(h('p', { text: 'This browser can’t show notifications.' }));
+    }
+    if (push.view.note) kids.push(h('p', { class: 'desk-push-note', role: 'status', text: push.view.note }));
+    if (push.view.error) kids.push(h('p', { class: 'desk-push-err', role: 'alert', text: push.view.error }));
+    if (acts.length) kids.push(h('div', { class: 'desk-push-acts' }, acts));
+    return h('section', { class: `desk-push ${top ? 'top' : 'quiet'}`, 'data-status': st, 'aria-label': 'Notifications' }, kids);
   }
 
   // --- decisions ---
@@ -340,8 +402,8 @@ function boot() {
     if (d.context || d.where) {
       kids.push(h('details', { class: 'desk-more' }, [
         h('summary', { text: 'More' }),
-        d.context && h('p', { dir: 'auto', text: d.context }),
-        d.where && h('p', { class: 'muted', text: `Where: ${d.where}` }),
+        d.context && h('p', { dir: 'auto' }, linked(d.context)),
+        d.where && h('p', { class: 'muted' }, linked(`Where: ${d.where}`)),
       ]));
     }
     kids.push(...othersAnswers(d, who));
@@ -409,8 +471,8 @@ function boot() {
           x.by && h('span', { text: x.by }),
         ]),
         h('h3', { dir: 'auto', text: x.title || '' }),
-        x.body && h('p', { class: 'desk-text', dir: 'auto', text: x.body }),
-        x.where && h('p', { class: 'muted', text: `Where: ${x.where}` }),
+        x.body && h('p', { class: 'desk-text', dir: 'auto' }, linked(x.body)),
+        x.where && h('p', { class: 'muted' }, linked(`Where: ${x.where}`)),
         who && h('button', { type: 'button', class: 'desk-mark', text: isRead ? 'Mark unread' : 'Mark read', onclick: () => markRead([x.id], !isRead) }),
       ]));
     }
@@ -427,6 +489,16 @@ function boot() {
   $('settings').addEventListener('close', () => {
     if ($('settings').returnValue === 'save') setTimeout(start, 0);
   });
+  // A tap on a notification while the app is open: go to the tab it names.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      const tab = e.data && e.data.desk;
+      if (tab !== 'decisions' && tab !== 'updates') return;
+      view.tab = tab;
+      set('desk.tab', tab);
+      if (view.active) { render(); refresh(); } else setActive(true);
+    });
+  }
   window.addEventListener('online', refresh);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
@@ -435,5 +507,5 @@ function boot() {
   apply();
 
   // Exposed for the test harness only.
-  window.__desk = { get desk() { return desk; }, get state() { return state; }, view, render };
+  window.__desk = { get desk() { return desk; }, get state() { return state; }, view, render, push };
 }
