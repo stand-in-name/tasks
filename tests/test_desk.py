@@ -3,8 +3,14 @@ Claude and the organization did. desk.json is only read; answers and what was
 read go to desk-state.json."""
 
 import json
+from datetime import datetime, timedelta, timezone
 
 from conftest import FakeGitHub, connected
+
+
+def ago(hours):
+    """A time with its offset, as the organization writes an update's `at`."""
+    return (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
 
 DESK = {
     "version": 1,
@@ -22,9 +28,9 @@ DESK = {
         {"id": "old", "weight": 1, "status": "closed", "title": "Closed one", "outcome": "Paused at 10:33."},
     ],
     "updates": [
-        {"id": "u1", "at": "2026-12-09T09:51:00+02:00", "weight": 1, "by": "Claude", "title": "Found the stall", "body": "a\n\nb"},
-        {"id": "u2", "at": "2026-12-09T10:15:00+02:00", "weight": 2, "by": "Claude", "title": "Dossiers", "where": "Project"},
-        {"id": "u3", "at": "2026-12-09T10:17:00+02:00", "weight": 3, "by": "Claude", "title": "Filed corrections"},
+        {"id": "u1", "at": ago(3), "weight": 1, "by": "Claude", "title": "Found the stall", "body": "a\n\nb"},
+        {"id": "u2", "at": ago(2.5), "weight": 2, "by": "Claude", "title": "Dossiers", "where": "Project"},
+        {"id": "u3", "at": ago(2), "weight": 3, "by": "Claude", "title": "Filed corrections"},
     ],
 }
 
@@ -37,7 +43,7 @@ def fake():
 def open_desk(pages, gh, person):
     pg = pages.open(storage=connected(person, api=gh.base))
     pg.wait_for_function("() => !!window.__desk && window.__desk.desk.loaded && window.__desk.state.loaded")
-    pg.click("#list-desk")
+    pg.click("#list-decide")
     pg.wait_for_selector("#dlist .desk-card")
     return pg
 
@@ -54,29 +60,39 @@ def test_desk_sorts_by_what_blocks_and_hides_the_lists(pages):
     assert pg.is_hidden("#list") and pg.is_hidden("#add") and pg.is_hidden("#tfilters")
     assert pg.get_attribute("#list-tasks", "aria-pressed") == "false"
     pg.wait_for_timeout(100)  # let the observer of the bar run
-    assert pg.get_attribute("#list-desk", "aria-pressed") == "true"
-    assert "3 things wait for you, about 21 minutes" in pg.text_content(".desk-sum")
+    assert pg.get_attribute("#list-decide", "aria-pressed") == "true"
+    assert "3 choices wait for you, about 21 minutes" in pg.text_content(".desk-sum")
     assert "1 blocks work now" in pg.text_content(".desk-sum")
     assert titles(pg, ".desk-card") == [
         "Pause the driver", "React to the mockups", "Delete the old account",
         "Mark the markets", "Gal's chore", "Closed one"]
     bands = pg.eval_on_selector_all(".desk-band h2", "els => els.map(e => e.textContent)")
-    assert bands == ["Blocks work now", "This week", "When you have time", "Coming", "Waiting for Gal", "Settled"]
+    assert bands == ["Blocks work now", "The rest"]
+    # What isn't his to choose now folds away.
+    folds = pg.eval_on_selector_all(".desk-fold > summary > span:first-child", "els => els.map(e => e.textContent)")
+    assert folds == ["Being prepared for you", "Waiting for Gal", "Settled"]
+    assert not pg.is_visible("[data-id=old]")
+    # A card leads with what it changes; the rest is one tap away.
+    assert pg.text_content("[data-id=pause] .desk-what") == "It misfired."
+    assert not pg.is_visible("[data-id=pause] .desk-facts")
+    assert "Easy to undo" not in pg.text_content("[data-id=pause]")
+    assert "Hard to undo" in pg.text_content("[data-id=later]")
     # A sync of the task list re-renders app.js; the desk must stay in front.
     pg.evaluate("() => window.__tasks.render()")
     pg.wait_for_function("() => document.getElementById('list-tasks').getAttribute('aria-pressed') === 'false'")
     assert pg.is_hidden("#list")
-    assert pg.get_attribute("#list-desk", "aria-pressed") == "true"
+    assert pg.get_attribute("#list-decide", "aria-pressed") == "true"
     # Back to the tasks, and the desk is gone.
     pg.click("#list-tasks")
     assert pg.is_hidden("#dlist") and pg.is_visible("#add")
     assert pg.get_attribute("#list-tasks", "aria-pressed") == "true"
-    assert pg.get_attribute("#list-desk", "aria-pressed") == "false"
+    assert pg.get_attribute("#list-decide", "aria-pressed") == "false"
 
 
 def test_an_answer_is_saved_under_the_founders_name(pages):
     gh = fake()
     pg = open_desk(pages, gh, "gur")
+    pg.click("[data-id=pause] .desk-more summary")
     pg.fill("[data-id=pause] textarea", "until it works")
     pg.click("[data-id=pause] .desk-opt >> text=Pause it")
     pg.wait_for_function("() => window.__desk.state.pending.length === 0 && window.__desk.state.status === 'idle'")
@@ -84,7 +100,10 @@ def test_an_answer_is_saved_under_the_founders_name(pages):
     assert saved["answers"]["gur"]["pause"]["choice"] == "Pause it"
     assert saved["answers"]["gur"]["pause"]["note"] == "until it works"
     assert gh.commits[-1] == "desk: gur answered pause: Pause it"
+    pg.click("#desk-answered summary")
     assert "You answered: Pause it · until it works" in pg.text_content("[data-id=pause]")
+    # Every tap says what became of it.
+    assert "The organization acts on it next." in pg.text_content("[data-id=pause] .desk-acted")
     assert pg.text_content("#desk-n") == "2"
     assert json.loads(gh.files["desk.json"][0]) == DESK  # never written from the app
     # The other founder sees it on the shared one, and his own answer adds to it.
@@ -108,7 +127,7 @@ def test_an_answer_is_saved_under_the_founders_name(pages):
 def test_updates_are_marked_read_per_founder(pages):
     gh = fake()
     pg = open_desk(pages, gh, "gur")
-    pg.click(".desk-tabs >> text=Updates")
+    pg.click("#list-updates")
     assert titles(pg, ".desk-up") == ["Filed corrections", "Dossiers", "Found the stall"]
     pg.click("[data-id=u2] .desk-mark")
     pg.wait_for_function("() => window.__desk.state.pending.length === 0 && window.__desk.state.status === 'idle'")
@@ -126,14 +145,104 @@ def test_updates_are_marked_read_per_founder(pages):
     assert gh.state("desk-state.json")["read"] == {"gur": {"u2": 1, "u3": 1}}
     # Gal has read nothing.
     gal = open_desk(pages, gh, "gal")
-    gal.click(".desk-tabs >> text=Updates")
+    gal.click("#list-updates")
     assert len(titles(gal, ".desk-up")) == 3
 
 
 def test_desk_with_no_file_and_no_token(pages):
     pg = pages.open(storage={"tasks.me": "gur"})
     pg.wait_for_function("() => !!window.__desk")
-    pg.click("#list-desk")
+    pg.click("#list-decide")
     assert "Not connected to GitHub yet" in pg.text_content("#dlist")
-    assert "Nothing on the desk yet." in pg.text_content("#dlist")
+    assert "Nothing to decide yet." in pg.text_content("#dlist")
     assert pg.is_hidden("#desk-n")
+
+
+# --- the four pages (10 Dec): the organization's items on the board ------------------
+
+BOARD = {
+    "version": 1, "topics": [{"id": "inbox", "title": "Inbox"}, {"id": "admin", "title": "Admin"}],
+    "people": [{"id": "gur", "name": "Gur"}, {"id": "gal", "name": "Gal"}], "nextNum": 6,
+    "tasks": [
+        {"id": "t_own", "num": 1, "text": "Call the accountant", "topic": "inbox", "state": "normal", "owner": "gur", "created": "2026-12-01T00:00:00Z"},
+        {"id": "t_hot", "num": 2, "text": "Do: paste the token", "topic": "admin", "state": "flagged", "owner": "gur", "created": "2026-12-01T00:00:00Z", "note": "steps: https://example.org/steps"},
+        {"id": "t_do", "num": 3, "text": "Do: mark the markets", "topic": "admin", "state": "normal", "owner": "gur", "created": "2026-12-01T00:00:00Z"},
+        {"id": "t_see", "num": 4, "text": "See: the market dossiers", "topic": "admin", "state": "normal", "owner": "gur", "created": "2026-12-01T00:00:00Z",
+         "note": "Its result passed its check. https://github.com/acme/start-up/blob/main/r.md"},
+        {"id": "t_gal", "num": 5, "text": "Do: Gal's step", "topic": "admin", "state": "normal", "owner": "gal", "created": "2026-12-01T00:00:00Z"},
+    ],
+}
+
+
+def board_fake(updates=None):
+    desk = dict(DESK, updates=updates if updates is not None else DESK["updates"])
+    return FakeGitHub(text=json.dumps(BOARD), files={"desk.json": json.dumps(desk)})
+
+
+def test_to_do_puts_the_organizations_steps_first_and_opens_on_mine(pages):
+    gh = board_fake()
+    storage = connected("gur", api=gh.base)
+    del storage["tasks.who"]  # a phone that never chose: To do opens on Mine
+    pg = pages.open(storage=storage)
+    pg.wait_for_selector("#list .task")
+    assert pg.get_attribute("#who-mine", "aria-pressed") == "true"
+    heads = pg.eval_on_selector_all("#list .topic-head", "els => els.map(e => e.textContent.replace(/[▼0-9]/g, ''))")
+    assert heads == ["Blocks work now", "The organization needs your hands", "Inbox"]
+    assert pg.text_content(".steps-blocks .label") == "paste the token"  # "Do:" is said by the page
+    assert pg.eval_on_selector_all("#list .task", "els => els.map(e => e.dataset.id)") == ["t_hot", "t_do", "t_own"]
+    assert pg.text_content("#todo-n") == "2" and pg.get_attribute("#todo-n", "data-hot") == "true"
+    # The results of his asks are things to know: on Updates, not here.
+    assert pg.query_selector("[data-id=t_see]") is None
+    # People is in ⚙ now.
+    assert pg.is_hidden("#list-people")
+    pg.click("#settings-btn")
+    pg.click("#s-people")
+    pg.wait_for_selector("#plist", state="attached")
+    assert pg.is_visible("#padd")
+    assert "This build:" in pg.text_content("#s-build")
+
+
+def test_updates_holds_alarms_first_and_the_results_of_his_asks(pages):
+    ups = DESK["updates"] + [
+        {"id": "al", "at": ago(1), "weight": 1, "alarm": True, "by": "the pass", "title": "Nothing ran for 2 hours"},
+        {"id": "old", "at": ago(24 * 5), "weight": 2, "by": "Claude", "title": "An old one"},
+    ]
+    gh = board_fake(ups)
+    pg = open_desk(pages, gh, "gur")
+    assert pg.text_content("#up-n") == "5" and pg.get_attribute("#up-n", "data-hot") == "true"
+    pg.click("#list-updates")
+    bands = pg.eval_on_selector_all(".desk-band h2", "els => els.map(e => e.textContent)")
+    assert bands == ["Alarms", "Results of your asks"]
+    assert titles(pg, ".desk-up.alarm") == ["Nothing ran for 2 hours"]
+    assert pg.get_attribute("[data-task=t_see] .desk-open", "href") == "https://github.com/acme/start-up/blob/main/r.md"
+    # Older than three days and unread: folded away, with one tap to clear them.
+    assert not pg.is_visible("[data-id=old]")
+    pg.click("#desk-older summary")
+    pg.click("#desk-older-read")
+    pg.wait_for_function("() => window.__desk.state.pending.length === 0 && window.__desk.state.status === 'idle'")
+    assert gh.state("desk-state.json")["read"]["gur"] == {"old": 1}
+    # "Seen" takes the result off the board.
+    pg.click("[data-task=t_see] .desk-mark")
+    pg.wait_for_function("() => window.__tasks.sync.pending.length === 0 && window.__tasks.sync.status === 'idle'")
+    assert [t["id"] for t in gh.state()["tasks"]] == ["t_own", "t_hot", "t_do", "t_gal"]
+    assert pg.query_selector("[data-task=t_see]") is None
+
+
+def test_each_device_records_the_build_it_runs_once(pages):
+    gh = board_fake()
+    pg = open_desk(pages, gh, "gur")
+    pg.wait_for_function("() => window.__desk.builds.loaded && window.__desk.builds.pending.length === 0 && window.__desk.builds.status === 'idle'")
+    build = pg.evaluate("() => import('./version.js').then((m) => m.BUILD)")
+    devs = gh.state("builds.json")["builds"]["gur"]
+    assert [d["build"] for d in devs.values()] == [build]
+    assert gh.build_notes == [f"app: a device of gur runs build {build}"]
+    # The same device again writes nothing more; a second device adds its own line.
+    pg.reload()
+    pg.wait_for_function("() => !!window.__desk && window.__desk.builds && window.__desk.builds.loaded")
+    pg.wait_for_timeout(300)
+    assert len(gh.build_notes) == 1
+    other = open_desk(pages, gh, "gur")
+    other.wait_for_function("() => window.__desk.builds.pending.length === 0 && window.__desk.builds.status === 'idle'")
+    assert len(gh.state("builds.json")["builds"]["gur"]) == 2
+    # It stays out of desk-state.json, which answers and the wake use.
+    assert "builds" not in json.loads(gh.files.get("desk-state.json", ["{}"])[0] or "{}")

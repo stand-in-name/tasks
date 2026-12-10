@@ -63,7 +63,7 @@ def open_desk(pages, gh, person, extra=None, stub=STUB):
     storage.update(extra or {})
     pg = pages.open(storage=storage, before_load=lambda p: p.add_init_script(stub))
     pg.wait_for_function("() => !!window.__desk && window.__desk.desk.loaded && window.__desk.state.loaded")
-    pg.click("#list-desk")
+    pg.click("#list-decide")
     pg.wait_for_selector("#dlist .desk-card")
     return pg
 
@@ -71,7 +71,7 @@ def open_desk(pages, gh, person, extra=None, stub=STUB):
 def test_turning_a_device_on_tells_the_clerk_where_it_is(pages):
     gh = fake()
     pg = open_desk(pages, gh, "gur")
-    assert "when something blocks work" in pg.text_content(".desk-push.top")
+    assert "whenever the organization needs you" in pg.text_content(".desk-push.top")
     # The box sits above the cards, not under them.
     assert pg.evaluate("() => document.querySelector('.desk-push').compareDocumentPosition(document.querySelector('.desk-card')) & 4")
     pg.click("#push-on")
@@ -197,17 +197,17 @@ def test_a_notification_opens_the_desk_on_its_tab(pages, server):
     # The app was closed: the notification opens it with ?desk=updates.
     pg.goto(f"{server}/index.html?desk=updates")
     pg.wait_for_selector("#dlist .desk-up")
-    assert pg.get_attribute(".desk-tabs [aria-pressed=true]", "aria-pressed") == "true"
-    assert "Updates" in pg.text_content(".desk-tabs [aria-pressed=true]")
+    assert pg.get_attribute("#lists [aria-pressed=true]", "aria-pressed") == "true"
+    assert "Updates" in pg.text_content("#lists [aria-pressed=true]")
     assert "desk=" not in pg.url
     # The app was open on the tasks: the service worker tells it which tab.
     pg.click("#list-tasks")
     assert pg.is_hidden("#dlist")
     pg.evaluate("() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { desk: 'decisions' } }))")
     pg.wait_for_selector("#dlist .desk-card")
-    assert "Decisions" in pg.text_content(".desk-tabs [aria-pressed=true]")
+    assert "Decide" in pg.text_content("#lists [aria-pressed=true]")
     pg.evaluate("() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { desk: 'nonsense' } }))")
-    assert "Decisions" in pg.text_content(".desk-tabs [aria-pressed=true]")
+    assert "Decide" in pg.text_content("#lists [aria-pressed=true]")
 
 
 def test_links_in_a_card_can_be_tapped(pages):
@@ -220,7 +220,7 @@ def test_links_in_a_card_can_be_tapped(pages):
         ["https://github.com/stand-in-name/start-up/blob/main/org/x.md", "github.com/stand-in-name/start-up/blob/main/org/x.md", "_blank", "noopener noreferrer"],
     ]
     assert pg.text_content("[data-id=web] .desk-more p").startswith("Read stand-in-name.github.io/tasks/push-key.html, then decide.")
-    pg.click(".desk-tabs >> text=Updates")
+    pg.click("#list-updates")
     assert pg.text_content("[data-id=u1] .desk-text") == "See example.org/a?b=1 (and more)."
     assert pg.get_attribute("[data-id=u1] a", "href") == "https://example.org/a?b=1"
 

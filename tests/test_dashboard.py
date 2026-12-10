@@ -1,5 +1,5 @@
-"""The Desk's Dashboard tab: how the organization stands. It only reads
-status.json, which the organization's hourly pass copies into the data repo."""
+"""The Org page: how the organization stands. It only reads status.json,
+which the organization's pass copies into the data repo on every pass."""
 
 import copy
 import json
@@ -61,8 +61,12 @@ def status_file():
                 {"id": "b-way", "kind": "way", "predicts": "the checker catches 4 of 5", "due": day(40), "odds": "50", "stake": "S0",
                  "rung": "go", "results": []}]},
             "replans": {"entries": [{"at": il(900), "cause": "its bets were refused for a missing field"}]},
-            "loss": {"right_way": {"corrections": {"gur": {"dings": 4}, "gal": {"dings": 6}},
-                                   "levels": {"task": {"did": 1, "of": 9}, "goal": {"did": 1, "of": 2}}}},
+            "loss": {"as_of": il(5), "window_days": 3, "founders_view": "https://github.com/acme/safe/blob/main/view.md",
+                     "pillars": {
+                         "right_thing": {"label": "The right thing", "score": 0.83, "target": 0.4, "data": "ok",
+                                         "days": [{"day": day(-1), "score": 0.8}, {"day": day(0), "score": None}]},
+                         "right_way": {"label": "The right way", "score": 0.2, "target": 0.35, "data": "ok", "days": []},
+                         "with_them": {"label": "Working smoothly with you", "score": None, "target": 0.35, "data": "none", "days": []}}},
         },
     }
 
@@ -77,8 +81,8 @@ def fake(status):
 def open_dashboard(pages, gh, person="gur"):
     pg = pages.open(storage=connected(person, api=gh.base))
     pg.wait_for_function("() => !!window.__desk && window.__desk.desk.loaded && window.__desk.state.loaded && window.__desk.status.loaded")
-    pg.click("#list-desk")
-    pg.click("#desk-tab-dashboard")
+    pg.click("#list-decide")
+    pg.click("#list-dash")
     pg.wait_for_selector(".dash-health")
     return pg
 
@@ -90,18 +94,21 @@ def texts(pg, sel):
 def test_dashboard_says_how_it_stands_in_plain_words(pages):
     gh = fake(status_file())
     pg = open_dashboard(pages, gh)
-    assert pg.get_attribute("#desk-tab-dashboard", "aria-pressed") == "true"
+    assert pg.get_attribute("#list-dash", "aria-pressed") == "true"
     assert pg.get_attribute(".dash-health", "data-level") == "green"
-    assert "dash-mark green" in pg.get_attribute("#desk-tab-dashboard b", "class")
+    assert "dash-mark green" in pg.get_attribute("#dash-n", "class")
     health = pg.text_content(".dash-health summary")
-    assert "Working" in health and "4 runs going" in health and "Next check" in health
+    assert "Working" in health and "4 runs going side by side" in health
     pg.click(".dash-health summary")
     facts = pg.text_content(".dash-health dl")
     assert "Ready and waiting4 goals" in facts and "its kind is not a worker's" in facts and "no run started in 2 passes" in facts
-    # What waits for him: his decisions on the Desk and his tasks from the organization.
-    you = pg.text_content("#dash-you")
-    assert "3 decisions wait for you; 1 blocks work now." in you
-    assert "2 tasks from the organization are yours, about 1 h 35 min in all; the oldest since yesterday" in you
+    assert "Next hourly check, at the latest" in facts
+    # The loss: three scores against their targets, and the founders' own page behind them.
+    pillars = texts(pg, "#dash-loss .dash-prow")
+    assert pillars == ["The right thingShort of its target", "The right wayOn target", "Working smoothly with youNo score yet"]
+    assert "1 of 3 short of target" in pg.text_content("#dash-loss").replace("\n", "") or "1 of 3 short of target" in pg.inner_text("body")
+    assert pg.get_attribute("#dash-loss-view", "href") == "https://github.com/acme/safe/blob/main/view.md"
+    assert pg.query_selector("#dash-you") is None  # the counts are on the pages' own buttons
     # The stage as a line of milestones, the direction bets as their questions.
     assert "Stage 2 · Commit" in pg.text_content("#dash-heading h3")
     assert "Day 11 of 40" in pg.text_content(".dash-ends")
@@ -120,13 +127,13 @@ def test_dashboard_says_how_it_stands_in_plain_words(pages):
     assert texts(pg, "#dash-next li") == ["List the ovens sold today", "Ask two bakers", "Read the trade press", "and 1 more"]
     assert "g-1" not in pg.text_content("#dash-doing")
     assert "Done in your place this week: 1 · changed its own plan: 1" in pg.text_content("#dash-own")
-    assert "Gal: 3 waiting, about 40 minutes" in pg.text_content("#dash-other")
+    assert "Gal: 2 choices to make, 0 steps for his hands." in pg.text_content("#dash-other")
     assert "Bet b-way" in pg.text_content("#dash-workings") and not pg.is_visible("#dash-workings dl")
-    assert gh.commits == []  # nothing is written from the tab
-    # Gal sees his own counts, and Gur as the other founder.
+    # Nothing is written from the page; the only commit is the phone saying which build it runs.
+    assert gh.commits == []
+    # Gal sees Gur as the other founder.
     gal = open_dashboard(pages, gh, "gal")
-    assert "3 tasks from the organization are yours" in gal.text_content("#dash-you")
-    assert "Gur: 2 waiting" in gal.text_content("#dash-other")
+    assert "Gur: 3 choices to make, 0 steps for his hands; 1 blocks work." in gal.text_content("#dash-other")
 
 
 def test_health_turns_red_or_amber_and_says_why(pages):
@@ -141,7 +148,7 @@ def test_health_turns_red_or_amber_and_says_why(pages):
         s["state"]["live"] = []
     lv, line, pg = level(stalled)
     assert lv == "red" and "Stalled" in line and "No work has started since" in line and "4 goals are ready" in line
-    assert "dash-mark red" in pg.get_attribute("#desk-tab-dashboard b", "class")
+    assert "dash-mark red" in pg.get_attribute("#dash-n", "class")
     assert "Nothing is running right now." in pg.text_content("#dash-doing")
 
     def stale(s, _):
@@ -175,27 +182,23 @@ def test_health_turns_red_or_amber_and_says_why(pages):
     lv, line, pg = level(by_hand)
     assert lv == "green"
     pg.click(".dash-health summary")
-    assert "a chat, not by the hourly run" in pg.text_content(".dash-health dl")
+    assert "a chat, not by the pass" in pg.text_content(".dash-health dl")
 
 
-def test_dashboard_with_no_status_yet_and_the_way_to_tasks(pages):
+def test_dashboard_with_no_status_yet(pages):
     gh = fake(None)
     pg = open_dashboard(pages, gh)
     assert pg.get_attribute(".dash-health", "data-level") == "grey"
     assert "hasn’t reached the app" in pg.text_content(".dash-health")
-    assert "3 decisions wait for you" in pg.text_content("#dash-you")
     assert pg.query_selector("#dash-heading") is None and pg.query_selector("#dash-doing") is None
-    pg.click("#dash-decisions")
-    assert pg.get_attribute("#desk-tab-decisions", "aria-pressed") == "true"
-    pg.wait_for_selector(".desk-card")
-    # The tab is remembered, and a broken file is treated as no status.
+    assert pg.query_selector("#dash-loss") is None
+    # The page is remembered, and a broken file is treated as no status.
     gh2 = FakeGitHub(text=gh.text, files={"desk.json": json.dumps(DESK), "status.json": "{ not json"})
     pg2 = open_dashboard(pages, gh2)
     assert pg2.get_attribute(".dash-health", "data-level") == "grey"
     assert pg2.evaluate("() => localStorage.getItem('desk.tab')") == "dashboard"
-    # From the Dashboard straight to his own tasks.
-    pg3 = open_dashboard(pages, fake(status_file()))
-    pg3.click("#dash-tasks")
-    assert pg3.is_hidden("#dlist") and pg3.is_visible("#add")
-    assert pg3.get_attribute("#list-tasks", "aria-pressed") == "true"
-    assert pg3.get_attribute("#who-mine", "aria-pressed") == "true"
+    # To do takes him back to the board.
+    pg2.click("#list-tasks")
+    assert pg2.is_hidden("#dlist") and pg2.is_visible("#add")
+    assert pg2.get_attribute("#list-tasks", "aria-pressed") == "true"
+    assert pg2.get_attribute("#list-dash", "aria-pressed") == "false"

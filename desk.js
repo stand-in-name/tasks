@@ -1,24 +1,32 @@
-// The founders' desk: what waits for a founder to decide or do, what Claude
-// and the organization did, and how the organization stands. A third list
-// beside Tasks and People, in three files of the data repo:
+// Three of the app's four pages: Decide (what waits for a founder's choice),
+// Updates (what he only needs to know, alarms first, with the results of his
+// asks) and Org (how the organization stands). To do, the fourth, is app.js's
+// task list. In three files of the data repo:
 //   desk.json        decisions and updates. Written by Claude and the
 //                    organization, only read here.
 //   desk-state.json  each founder's answers and what he has read. Written only
 //                    here, through the same store and sync engine as the lists.
+//   builds.json      the build of the app each founder's devices last ran.
+//                    Written only here; a file of its own, so it never wakes
+//                    the organization or meets an answer in a save.
 //   status.json      the organization's status, copied here by its hourly
 //                    pass. Only read here; the Dashboard tab (dash.js) shows it.
 // Turning this device's notifications on and off is in push.js.
 // This module wires itself in and leaves app.js alone: it shows and hides its
-// own <main>, and a body attribute hides the other two lists while it is open.
+// own <main>, and a body attribute hides the task list while it is open.
 
 import { GitHubStore, LocalStore } from './store.js';
 import { Sync } from './sync.js';
-import { createPush } from './push.js';
+import { createPush, deviceName } from './push.js';
 import { STATUS_PATH, STATUS_CODEC, dashModel, renderDash } from './dash.js';
+import { itemKind, plainText, blocksWork } from './logic.js';
+import { BUILD } from './version.js';
 
 const DESK_PATH = 'desk.json';
 const STATE_PATH = 'desk-state.json';
 const POLL_MS = 60000;
+// An answer the organization hasn't acted on after this long says so on its card.
+const ACT_MS = 30 * 60000;
 
 // --- the two files ------------------------------------------------------------
 
@@ -92,6 +100,39 @@ export const STATE_CODEC = {
   },
 };
 
+// builds.json: which build of the app each device of each founder last ran,
+// the proof that a change to the app reached him, not only GitHub (9 Dec
+// retro). Keyed by device, so two devices on two builds never overwrite each
+// other: each writes once per build.
+const BUILDS_PATH = 'builds.json';
+
+function applyBuild(state, m) {
+  const s = { version: 1, builds: {} };
+  for (const [who, devs] of Object.entries(bag(bag(state).builds))) s.builds[who] = { ...bag(devs) };
+  if (!m || m.op !== 'build' || !m.who || !m.device) return s;
+  s.builds[m.who] = { ...s.builds[m.who], [m.device]: { build: String(m.build), at: m.at, on: m.on || '' } };
+  return s;
+}
+
+export const BUILDS_CODEC = {
+  emptyState: () => ({ version: 1, builds: {} }),
+  deserialize(text) {
+    try {
+      const raw = JSON.parse(text);
+      return raw && typeof raw === 'object' ? applyBuild(raw, null) : null;
+    } catch {
+      return null;
+    }
+  },
+  serialize: (s) => JSON.stringify(s, null, 1) + '\n',
+  applyMutation: applyBuild,
+  applyAll: (s, ms) => ms.reduce(applyBuild, s),
+  commitMessage: (ms) => {
+    const m = ms[ms.length - 1] || {};
+    return `app: a device of ${m.who || 'someone'} runs build ${m.build || '?'}`;
+  },
+};
+
 // --- what a founder sees -------------------------------------------------------
 // Pure, so the tests can check the sorting without a browser.
 
@@ -129,11 +170,14 @@ function boot() {
   const get = (k) => { try { return LS.getItem(k); } catch { return null; } };
   const set = (k, v) => { try { LS.setItem(k, v); } catch { /* blocked: the view just won't be remembered */ } };
 
+  // The three pages and their buttons at the top of the app.
+  const TABS = ['decisions', 'updates', 'dashboard'];
+  const BTN = { decisions: 'list-decide', updates: 'list-updates', dashboard: 'list-dash' };
+
   // A notification opens the app as ?desk=decisions or ?desk=updates; a link
   // may also name ?desk=dashboard.
-  const TABS = ['decisions', 'updates', 'dashboard'];
   const asked = new URLSearchParams(location.search).get('desk');
-  // A task that blocks work rings as ?desk=tasks: app.js shows Tasks, the desk stays shut.
+  // A task that blocks work rings as ?desk=tasks: app.js shows To do, the desk stays shut.
   if (asked === 'tasks') {
     set('tasks.desk', '0');
     set('tasks.list', 'tasks');
@@ -145,7 +189,6 @@ function boot() {
     try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* the address just keeps its tail */ }
   }
 
-  const WD = { 1: 'Blocks work now', 2: 'This week', 3: 'When you have time' };
   const WU = { 1: 'Know this', 2: 'To go over', 3: 'Small' };
 
   const view = {
@@ -155,11 +198,15 @@ function boot() {
     showRead: false,
     editing: {},
     drafts: {},
+    folds: {},
     deferred: false,
   };
 
   const me = () => get('tasks.me') || '';
   const nameOf = (id) => (id ? id.charAt(0).toUpperCase() + id.slice(1) : '');
+  // The task board, from app.js: the organization's steps and the results of
+  // your asks live there.
+  const board = () => (window.__tasks && window.__tasks.sync ? window.__tasks.sync.state : { tasks: [] });
 
   function config() {
     const h = location.hostname;
@@ -183,6 +230,7 @@ function boot() {
   let desk;
   let state;
   let status;
+  let builds;
   function start() {
     const pending = state ? state.pending : null;
     desk = makeSync(DESK_PATH, DESK_CODEC, { mirror: 'desk.mirror', queue: 'desk.queue' }, 'desk.local');
@@ -190,7 +238,30 @@ function boot() {
     status = makeSync(STATUS_PATH, STATUS_CODEC, { mirror: 'desk.status.mirror', queue: 'desk.status.queue' }, 'desk.status.local');
     if (pending) state.pending = pending;
     for (const s of [desk, state, status]) s.addEventListener('state', render);
+    builds = makeSync(BUILDS_PATH, BUILDS_CODEC, { mirror: 'desk.builds.mirror', queue: 'desk.builds.queue' }, 'desk.builds.local');
+    builds.addEventListener('state', noteBuild);
+    builds.start().then(noteBuild);
     return Promise.all([desk.start(), state.start(), status.start()]).then(render).then(() => { if (connected()) push.check(); });
+  }
+
+  // Once per build, founder and device: this device runs BUILD. Only on a
+  // real copy of builds.json from GitHub, so an offline device writes nothing.
+  function deviceId() {
+    let id = get('desk.device');
+    if (!id) {
+      const b = new Uint8Array(5);
+      crypto.getRandomValues(b);
+      id = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+      set('desk.device', id);
+    }
+    return id;
+  }
+  function noteBuild() {
+    const who = me();
+    if (!who || !connected() || !builds || !builds.loaded || builds.pending.length) return;
+    const dev = deviceId();
+    if (bag(bag(builds.state.builds)[who])[dev] && builds.state.builds[who][dev].build === BUILD) return;
+    builds.apply({ op: 'build', who, device: dev, build: BUILD, at: new Date().toISOString(), on: deviceName(navigator.userAgent) });
   }
 
   // --- small DOM helper: text only ever goes in as text ---
@@ -224,51 +295,110 @@ function boot() {
     return out;
   }
 
-  // --- showing and hiding the desk ---
+  // --- showing and hiding the desk's pages ---
 
-  function apply() {
-    document.body.toggleAttribute('data-desk', view.active);
-    $('dlist').hidden = !view.active;
-    $('list-desk').setAttribute('aria-pressed', String(view.active));
+  function pressButtons() {
+    for (const t of TABS) $(BTN[t]).setAttribute('aria-pressed', String(view.active && view.tab === t));
     if (view.active) {
       $('list-tasks').setAttribute('aria-pressed', 'false');
       $('list-people').setAttribute('aria-pressed', 'false');
     }
+  }
+
+  function apply() {
+    document.body.toggleAttribute('data-desk', view.active);
+    $('dlist').hidden = !view.active;
+    pressButtons();
     render();
   }
 
-  function setActive(on) {
-    if (view.active === on) return;
-    view.active = on;
-    set('tasks.desk', on ? '1' : '0');
+  function open(tab) {
+    const was = view.active;
+    view.tab = tab;
+    set('desk.tab', tab);
+    view.active = true;
+    set('tasks.desk', '1');
     apply();
-    if (on) refresh();
+    window.scrollTo(0, 0);
+    if (!was) refresh();
   }
 
-  $('list-desk').addEventListener('click', () => setActive(true));
+  function close() {
+    if (!view.active) return;
+    view.active = false;
+    set('tasks.desk', '0');
+    apply();
+  }
+
+  for (const t of TABS) $(BTN[t]).addEventListener('click', () => open(t));
   // Capture phase, so this runs before app.js presses its own button: leaving
   // the desk must happen first, or the observer below would unpress it again.
   document.addEventListener('click', (e) => {
-    if (e.target.closest && e.target.closest('#list-tasks, #list-people')) setActive(false);
+    if (e.target.closest && e.target.closest('#list-tasks, #list-people')) close();
   }, true);
-  // app.js re-renders on every sync and presses Tasks or People each time.
+  // app.js re-renders on every sync and presses To do or People each time.
   new MutationObserver((records) => {
     if (!view.active) return;
-    // Never the Desk's own button: it is the one that should stay pressed.
-    for (const r of records) if (r.target.id !== 'list-desk' && r.target.getAttribute('aria-pressed') === 'true') r.target.setAttribute('aria-pressed', 'false');
+    const mine = BTN[view.tab];
+    for (const r of records) {
+      const pressed = r.target.getAttribute('aria-pressed') === 'true';
+      if (r.target.id === mine ? !pressed : pressed) r.target.setAttribute('aria-pressed', String(r.target.id === mine));
+    }
   }).observe($('lists'), { attributes: true, attributeFilter: ['aria-pressed'], subtree: true });
 
   // --- rendering ---
 
-  function render() {
-    const who = me();
+  // What the organization put on the board for a founder: its steps (Do:) and
+  // the results of his asks (See:).
+  function boardFor(who) {
+    const mine = (t) => !t.owner || t.owner === who;
+    const tasks = (board().tasks || []).filter((t) => t && t.state !== 'waiting');
+    return {
+      steps: tasks.filter((t) => itemKind(t) === 'do' && mine(t)),
+      results: tasks.filter((t) => itemKind(t) === 'see' && mine(t)),
+    };
+  }
+
+  // The other founder, from the app's own data: his open decisions and the
+  // organization's steps for him.
+  function others(who) {
+    const out = [];
+    for (const f of ['gur', 'gal']) {
+      if (!who || f === who) continue;
+      const d = sortDecisions(desk.state, state.state, f);
+      const b = boardFor(f);
+      out.push({ name: nameOf(f), decisions: d.waiting.length, steps: b.steps.length, hot: b.steps.filter(blocksWork).length + d.waiting.filter((x) => x.weight === 1).length });
+    }
+    return out;
+  }
+
+  function counts(who) {
     const d = sortDecisions(desk.state, state.state, who, view.editing);
     const u = sortUpdates(desk.state, state.state, who);
-    const hot = d.waiting.filter((x) => x.weight === 1).length;
-    const badge = $('desk-n');
-    badge.hidden = d.waiting.length === 0;
-    badge.textContent = d.waiting.length;
-    badge.dataset.hot = String(hot > 0);
+    const b = boardFor(who);
+    // The Updates count is what shows in full: unread from the last three days,
+    // and the results of his asks. Older unread ones fold away and don't count.
+    const recent = u.unread.filter((x) => !(Date.parse(x.at) < Date.now() - 3 * 864e5));
+    return { d, u, b, hot: d.waiting.filter((x) => x.weight === 1).length, unread: recent.length + b.results.length, alarms: recent.filter((x) => x.alarm).length };
+  }
+
+  function badge(id, n, hot) {
+    const b = $(id);
+    b.hidden = !n;
+    b.textContent = n;
+    b.dataset.hot = String(!!hot);
+  }
+
+  function render() {
+    const who = me();
+    const c = counts(who);
+    badge('desk-n', c.d.waiting.length, c.hot > 0);
+    badge('up-n', c.unread, c.alarms > 0);
+    const dm = dashModel(status.state, { now: Date.now(), who, others: others(who) });
+    const mark = $('dash-n');
+    mark.className = `dash-mark ${dm.health.level}`;
+    mark.setAttribute('aria-label', dm.health.word);
+    mark.title = dm.health.word;
     if (!view.active) return;
 
     const box = $('dlist');
@@ -279,39 +409,10 @@ function boot() {
     }
     view.deferred = false;
 
-    const dm = dashModel(status.state, { now: Date.now(), who, decisions: d.waiting.length, hot });
-    const tabs = h('div', { class: 'seg desk-tabs', role: 'group', 'aria-label': 'Desk view' }, [
-      tabButton('decisions', 'Decisions', d.waiting.length),
-      tabButton('updates', 'Updates', u.unread.length),
-      tabButton('dashboard', 'Dashboard', null, dm.health),
-    ]);
-    const body = view.tab === 'dashboard' ? renderDash(h, dm, { openDecisions: () => showTab('decisions'), openTasks })
-      : view.tab === 'updates' ? updatesView(u, who) : decisionsView(d, who, hot);
+    const body = view.tab === 'dashboard' ? renderDash(h, dm)
+      : view.tab === 'updates' ? updatesView(c.u, c.b, who) : decisionsView(c.d, who, c.hot);
     const top = pushPanel(true);
-    box.replaceChildren(tabs, ...notices(), ...(top ? [top] : []), body, ...(top ? [] : [pushPanel(false)].filter(Boolean)));
-  }
-
-  function showTab(id) {
-    view.tab = id;
-    set('desk.tab', id);
-    render();
-  }
-
-  // The Dashboard's button carries the health as a coloured mark, not a count.
-  function tabButton(id, label, n, health) {
-    return h('button', {
-      type: 'button', class: 'seg-btn', id: `desk-tab-${id}`, 'aria-pressed': String(view.tab === id),
-      onclick: () => showTab(id),
-    }, [label, ' ', health
-      ? h('b', { class: `dash-mark ${health.level}`, title: health.word, 'aria-label': health.word })
-      : h('b', { class: 'desk-count', text: n })]);
-  }
-
-  // From the Dashboard to the founder's own tasks.
-  function openTasks() {
-    $('list-tasks').click();
-    const mine = $('who-mine');
-    if (mine && mine.getAttribute('aria-pressed') !== 'true') mine.click();
+    box.replaceChildren(...notices(), ...(top ? [top] : []), body, ...(top ? [] : [pushPanel(false)].filter(Boolean)));
   }
 
   function notices() {
@@ -338,7 +439,7 @@ function boot() {
     const kids = [];
     const acts = [];
     if (st === 'off') {
-      kids.push(h('p', { text: top ? 'Get a notification on this device when something blocks work, or when the organization raises an alarm.' : 'Notifications are off on this device.' }));
+      kids.push(h('p', { text: top ? 'Get a notification on this device whenever the organization needs you: a decision, a step for your hands, an update or an alarm.' : 'Notifications are off on this device.' }));
       acts.push(btn('push-on', top ? 'Turn on notifications' : 'Turn on', () => push.turnOn(), top ? 'desk-opt' : 'link'));
       if (top) acts.push(btn('push-hide', 'Not on this device', hide(true)));
     } else if (st === 'install') {
@@ -359,6 +460,19 @@ function boot() {
   }
 
   // --- decisions ---
+  // Only choices, and only what is yours to choose now; the rest folds away.
+
+  const band = (title, w, side) => h('div', { class: `desk-band w${w}` }, [h('h2', { text: title }), side != null && side !== '' ? h('span', { class: 'muted', text: side }) : null]);
+  const cards = (list) => h('div', { class: 'desk-cards' }, list);
+  // A fold stays as the founder left it, across the re-renders of a sync.
+  const fold = (id, title, n, list) => {
+    const d = h('details', { class: 'desk-fold', id, open: view.folds[id] ? true : null }, [
+      h('summary', {}, [h('span', { text: title }), h('span', { class: 'muted', text: String(n) })]),
+      cards(list),
+    ]);
+    d.addEventListener('toggle', () => { view.folds[id] = d.open; });
+    return d;
+  };
 
   function decisionsView(d, who, hot) {
     const kids = [];
@@ -366,28 +480,26 @@ function boot() {
     const mins = d.waiting.reduce((n, x) => n + (+x.minutes || 0), 0);
     const any = desk.state.decisions.length > 0;
     kids.push(h('p', { class: 'desk-sum' }, !any
-      ? [desk.status === 'loading' ? 'Loading the desk…' : 'Nothing on the desk yet.']
-      : [
-        h('b', { text: `${total} ${total === 1 ? 'thing waits' : 'things wait'} for you` }),
-        total ? `, about ${mins} minutes in all. ` : '. ',
-        hot ? h('b', { class: 'desk-hot', text: `${hot} ${hot === 1 ? 'blocks' : 'block'} work now.` }) : 'Nothing blocks work right now.',
-      ]));
-    for (const w of [1, 2, 3]) {
-      const group = d.waiting.filter((x) => (x.weight || 3) === w);
-      if (group.length) kids.push(band(WD[w], w, group.length), cards(group.map((x) => card(x, 'open', who))));
-    }
-    if (d.coming.length) kids.push(band('Coming', 0, 'being prepared for you'), cards(d.coming.map((x) => card(x, 'coming', who))));
-    if (d.answered.length) kids.push(band('You answered', 0, 'Claude reads these here'), cards(d.answered.map((x) => card(x, 'answered', who))));
+      ? [desk.status === 'loading' ? 'Loading…' : 'Nothing to decide yet.']
+      : !total ? ['Nothing waits for your choice.']
+        : [
+          h('b', { text: `${total} ${total === 1 ? 'choice waits' : 'choices wait'} for you` }),
+          mins ? `, about ${mins} minutes in all. ` : '. ',
+          hot ? h('b', { class: 'desk-hot', text: `${hot} ${hot === 1 ? 'blocks' : 'block'} work now.` }) : '',
+        ]));
+    const now = d.waiting.filter((x) => (x.weight || 3) === 1);
+    const later = d.waiting.filter((x) => (x.weight || 3) !== 1);
+    if (now.length) kids.push(band('Blocks work now', 1, ''), cards(now.map((x) => card(x, 'open', who))));
+    if (later.length) kids.push(band(now.length ? 'The rest' : 'For you', 2, ''), cards(later.map((x) => card(x, 'open', who))));
+    if (d.answered.length) kids.push(fold('desk-answered', 'You answered', d.answered.length, d.answered.map((x) => card(x, 'answered', who))));
+    if (d.coming.length) kids.push(fold('desk-coming', 'Being prepared for you', d.coming.length, d.coming.map((x) => card(x, 'coming', who))));
     if (d.others.length) {
-      kids.push(band(`Waiting for ${[...new Set(d.others.map((x) => nameOf(x.for)))].join(' and ')}`, 0, d.others.length),
-        cards(d.others.map((x) => card(x, 'other', who))));
+      kids.push(fold('desk-others', `Waiting for ${[...new Set(d.others.map((x) => nameOf(x.for)))].join(' and ')}`, d.others.length, d.others.map((x) => card(x, 'other', who))));
     }
-    if (d.settled.length) kids.push(band('Settled', 0, ''), cards(d.settled.map((x) => card(x, 'settled', who))));
+    const settled = d.settled.slice().reverse();
+    if (settled.length) kids.push(fold('desk-settled', 'Settled', settled.length, settled.map((x) => card(x, 'settled', who))));
     return h('div', { class: 'desk-body' }, kids);
   }
-
-  const band = (title, w, side) => h('div', { class: `desk-band w${w}` }, [h('h2', { text: title }), h('span', { class: 'muted', text: side })]);
-  const cards = (list) => h('div', { class: 'desk-cards' }, list);
 
   function othersAnswers(d, who) {
     const out = [];
@@ -398,22 +510,38 @@ function boot() {
     return out;
   }
 
+  const hm = (iso) => {
+    const t = new Date(iso);
+    return Number.isNaN(t.getTime()) ? '' : t.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
+  };
+
+  // After a tap, the card says what became of it: every tap does something,
+  // or says that it hasn't yet (Gal's ding, 9 Dec).
+  function afterTap(mine) {
+    const at = Date.parse(mine.at);
+    const late = !Number.isNaN(at) && Date.now() - at > ACT_MS;
+    return h('p', { class: `desk-acted${late ? ' late' : ''}`, text: late
+      ? `The organization hasn’t acted on it yet, ${Math.round((Date.now() - at) / 60000)} minutes after your answer.`
+      : `Sent${hm(mine.at) ? ` at ${hm(mine.at)}` : ''}. The organization acts on it next.` });
+  }
+
   function card(d, mode, who) {
     const mine = bag(bag(state.state.answers)[who])[d.id];
-    const forLabel = d.for === 'both' ? 'Both of you' : d.for ? nameOf(d.for) : null;
+    const forLabel = d.for === 'both' ? 'For both of you' : d.for && d.for !== who ? `For ${nameOf(d.for)}` : null;
+    const chips = [
+      forLabel && h('span', { text: forLabel }),
+      d.minutes && h('span', { text: `about ${d.minutes} min` }),
+      d.undo === 'hard' && h('span', { class: 'hard', text: 'Hard to undo' }),
+    ].filter(Boolean);
     const kids = [
-      h('div', { class: 'desk-chips' }, [
-        h('span', { text: d.kind === 'do' ? 'Only you can do this' : 'Decide' }),
-        forLabel && h('span', { text: forLabel }),
-        d.minutes && h('span', { text: `about ${d.minutes} min` }),
-        d.undo && h('span', { class: d.undo === 'hard' ? 'hard' : '', text: d.undo === 'hard' ? 'Hard to undo' : 'Easy to undo' }),
-      ]),
+      chips.length ? h('div', { class: 'desk-chips' }, chips) : null,
       h('h3', { dir: 'auto', text: d.title || d.id }),
     ];
     const cls = (extra) => `desk-card w${d.weight || 3} ${extra || ''}`;
 
     if (mode === 'answered') {
       kids.push(h('p', { class: 'desk-ans', dir: 'auto' }, ['You answered: ', h('b', { text: mine.choice }), mine.note ? ` · ${mine.note}` : '']));
+      kids.push(afterTap(mine));
       kids.push(...othersAnswers(d, who));
       kids.push(h('button', { type: 'button', class: 'link desk-change', text: 'Change my answer', onclick: () => { view.editing[d.id] = true; render(); } }));
       return h('article', { class: cls('small'), 'data-id': d.id }, kids);
@@ -427,32 +555,34 @@ function boot() {
       return h('article', { class: 'desk-card w0 small', 'data-id': d.id }, kids);
     }
 
-    if (d.why) kids.push(h('p', { dir: 'auto', text: d.why }));
+    // What the choice changes, in plain words, is the one thing to read; the
+    // reasons fold away under More.
+    const what = d.change || d.why;
+    if (what) kids.push(h('p', { class: 'desk-what', dir: 'auto' }, linked(what)));
+    const more = [];
+    if (d.change && d.why) more.push(h('p', { dir: 'auto' }, linked(d.why)));
     const facts = [];
     if (d.ifNothing) facts.push(h('dt', { text: 'If you do nothing' }), h('dd', { dir: 'auto', text: d.ifNothing }));
-    if (d.lean) facts.push(h('dt', { text: 'Claude’s lean' }), h('dd', { dir: 'auto', text: d.lean }));
-    if (facts.length) kids.push(h('dl', { class: 'desk-facts' }, facts));
-    if (d.context || d.where) {
-      kids.push(h('details', { class: 'desk-more' }, [
-        h('summary', { text: 'More' }),
-        d.context && h('p', { dir: 'auto' }, linked(d.context)),
-        d.where && h('p', { class: 'muted' }, linked(`Where: ${d.where}`)),
-      ]));
-    }
+    if (d.lean) facts.push(h('dt', { text: 'Claude recommends' }), h('dd', { dir: 'auto', text: d.lean }));
+    if (facts.length) more.push(h('dl', { class: 'desk-facts' }, facts));
+    if (d.context) more.push(h('p', { dir: 'auto' }, linked(d.context)));
+    if (d.where) more.push(h('p', { class: 'muted' }, linked(`Where: ${d.where}`)));
     kids.push(...othersAnswers(d, who));
     if (mode === 'coming') {
+      if (more.length) kids.push(h('details', { class: 'desk-more' }, [h('summary', { text: 'More' }), ...more]));
       kids.push(h('p', { class: 'desk-waits', dir: 'auto', text: `Not ready yet. ${d.waits || ''}` }));
       return h('article', { class: cls(), 'data-id': d.id }, kids);
     }
 
-    const note = h('textarea', { class: 'desk-notebox', dir: 'auto', rows: '2', placeholder: 'A note for Claude (optional)', 'aria-label': `Note for ${d.title || d.id}` });
+    const note = h('textarea', { class: 'desk-notebox', dir: 'auto', rows: '2', placeholder: 'A note with your answer (optional)', 'aria-label': `Note for ${d.title || d.id}` });
     note.value = view.drafts[d.id] != null ? view.drafts[d.id] : (mine && mine.note) || '';
     note.addEventListener('input', () => { view.drafts[d.id] = note.value; });
     note.addEventListener('blur', () => { if (view.deferred) setTimeout(render, 150); });
-    kids.push(h('div', { class: 'desk-opts' }, (d.options || ['Done']).map((label) => h('button', {
+    kids.push(h('div', { class: 'desk-opts' }, (d.options || ['Yes', 'No']).map((label) => h('button', {
       type: 'button', class: 'desk-opt', disabled: !who, text: label, onclick: () => answer(d, label, note.value),
     }))));
-    kids.push(note);
+    more.push(note);
+    kids.push(h('details', { class: 'desk-more', open: view.drafts[d.id] ? true : null }, [h('summary', { text: 'More, or add a note' }), ...more]));
     return h('article', { class: cls(), 'data-id': d.id }, kids);
   }
 
@@ -466,27 +596,49 @@ function boot() {
   }
 
   // --- updates ---
+  // What you only need to know: alarms first, then the results of your asks
+  // (the board's "See:" items, which "Seen" takes off the board), then the rest by day.
 
-  function updatesView(u, who) {
+  function updatesView(u, b, who) {
     const fits = (x) => view.filter === 'all' || String(x.weight || 3) === view.filter;
     const shown = (view.showRead ? u.all : u.unread).filter(fits);
+    const alarms = shown.filter((x) => x.alarm && !u.read[x.id]);
+    const rest = shown.filter((x) => !alarms.includes(x));
     const canMark = who ? shown.filter((x) => !u.read[x.id]) : [];
     const markRead = (ids, val) => state.apply({ op: 'read', who, ids, val });
 
+    const kids = [];
+    if (alarms.length) kids.push(band('Alarms', 1, ''), cards(alarms.map((x) => upCard(x, u, who, markRead))));
+    if (b.results.length && view.filter === 'all') {
+      // The result itself is behind the note's first link; the rest of the
+      // note (how the old queue was answered) folds away.
+      kids.push(band('Results of your asks', 2, ''), cards(b.results.map((t) => {
+        const url = (/https:\/\/[^\s<>"')\]]+/.exec(t.note || '') || [''])[0].replace(/[.,;:!?]+$/, '');
+        return h('article', { class: 'desk-up w2 result', 'data-task': t.id }, [
+          h('h3', { dir: 'auto', text: plainText(t) }),
+          url && h('a', { class: 'desk-open', href: url, target: '_blank', rel: 'noopener noreferrer', text: 'Open the result' }),
+          t.note && h('details', { class: 'desk-more' }, [h('summary', { text: 'More' }), h('p', { class: 'desk-text', dir: 'auto' }, linked(t.note))]),
+          who && h('button', { type: 'button', class: 'desk-mark', text: 'Seen', onclick: () => { if (window.__tasks) window.__tasks.completeTask(t); render(); } }),
+        ]);
+      })));
+    }
     const filters = h('div', { class: 'desk-filters' }, [['all', 'Everything'], ['1', WU[1]], ['2', WU[2]], ['3', WU[3]]].map(([id, label]) =>
       h('button', { type: 'button', class: 'desk-filt', 'aria-pressed': String(view.filter === id), text: label, onclick: () => { view.filter = id; render(); } })));
     const bar = h('div', { class: 'desk-upbar' }, [
       canMark.length ? h('button', { type: 'button', class: 'link', id: 'desk-all-read', text: 'Mark all as read', onclick: () => markRead(canMark.map((x) => x.id), true) }) : null,
       h('button', { type: 'button', class: 'link', id: 'desk-show-read', text: view.showRead ? 'Hide read' : `Show read (${u.all.length - u.unread.length})`, onclick: () => { view.showRead = !view.showRead; render(); } }),
     ]);
-    const kids = [filters, bar];
-    if (!shown.length) {
-      kids.push(h('p', { class: 'empty', text: !u.all.length ? 'No updates yet.' : u.unread.length ? 'Nothing unread of this kind.' : 'You have read everything.' }));
+    kids.push(filters, bar);
+    if (!rest.length) {
+      if (!alarms.length && !b.results.length) kids.push(h('p', { class: 'empty', text: !u.all.length ? 'No updates yet.' : u.unread.length ? 'Nothing unread of this kind.' : 'You have read everything.' }));
       return h('div', { class: 'desk-body' }, kids);
     }
+    // The last three days in full; anything older and still unread folds away.
+    const cut = Date.now() - 3 * 864e5;
+    const old = view.showRead ? [] : rest.filter((x) => Date.parse(x.at) < cut);
     let lastDay = null;
     let group = null;
-    for (const x of shown) {
+    for (const x of rest.filter((y) => !old.includes(y))) {
       const t = new Date(x.at);
       const ok = !Number.isNaN(t.getTime());
       const day = ok ? t.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : '';
@@ -495,21 +647,32 @@ function boot() {
         group = h('div', { class: 'desk-cards' });
         kids.push(h('h2', { class: 'desk-day', text: day }), group);
       }
-      const w = x.weight || 3;
-      const isRead = !!u.read[x.id];
-      group.appendChild(h('article', { class: `desk-up w${w}${isRead ? ' read' : ''}`, 'data-id': x.id }, [
-        h('div', { class: 'desk-meta' }, [
-          h('span', { class: 'kind', text: WU[w] }),
-          ok && h('span', { text: t.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }) }),
-          x.by && h('span', { text: x.by }),
-        ]),
-        h('h3', { dir: 'auto', text: x.title || '' }),
-        x.body && h('p', { class: 'desk-text', dir: 'auto' }, linked(x.body)),
-        x.where && h('p', { class: 'muted' }, linked(`Where: ${x.where}`)),
-        who && h('button', { type: 'button', class: 'desk-mark', text: isRead ? 'Mark unread' : 'Mark read', onclick: () => markRead([x.id], !isRead) }),
-      ]));
+      group.appendChild(upCard(x, u, who, markRead));
+    }
+    if (old.length) {
+      const f = fold('desk-older', 'Older, not read', old.length, old.map((x) => upCard(x, u, who, markRead)));
+      if (who) f.appendChild(h('button', { type: 'button', class: 'link', id: 'desk-older-read', text: 'Mark these as read', onclick: () => markRead(old.map((x) => x.id), true) }));
+      kids.push(f);
     }
     return h('div', { class: 'desk-body' }, kids);
+  }
+
+  function upCard(x, u, who, markRead) {
+    const w = x.weight || 3;
+    const isRead = !!u.read[x.id];
+    const t = new Date(x.at);
+    const ok = !Number.isNaN(t.getTime());
+    return h('article', { class: `desk-up w${w}${isRead ? ' read' : ''}${x.alarm ? ' alarm' : ''}`, 'data-id': x.id }, [
+      h('div', { class: 'desk-meta' }, [
+        h('span', { class: 'kind', text: x.alarm ? 'Alarm' : WU[w] }),
+        ok && h('span', { text: t.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }) }),
+        x.by && h('span', { text: x.by }),
+      ]),
+      h('h3', { dir: 'auto', text: x.title || '' }),
+      x.body && h('p', { class: 'desk-text', dir: 'auto' }, linked(x.body)),
+      x.where && h('p', { class: 'muted' }, linked(`Where: ${x.where}`)),
+      who && h('button', { type: 'button', class: 'desk-mark', text: isRead ? 'Mark unread' : 'Mark read', onclick: () => markRead([x.id], !isRead) }),
+    ]);
   }
 
   // --- life cycle ---
@@ -523,29 +686,30 @@ function boot() {
   $('settings').addEventListener('close', () => {
     if ($('settings').returnValue === 'save') setTimeout(start, 0);
   });
-  // A tap on a notification while the app is open: go to the tab it names.
+  // A tap on a notification while the app is open: go to the page it names.
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', (e) => {
       const tab = e.data && e.data.desk;
       if (tab === 'tasks') { $('list-tasks').click(); return; }
       if (!TABS.includes(tab)) return;
-      view.tab = tab;
-      set('desk.tab', tab);
-      if (view.active) { render(); refresh(); } else setActive(true);
+      open(tab);
+      refresh();
     });
   }
+  // The board changes under the Updates page and the counts: keep up with it.
+  window.addEventListener('board', () => { if (desk && state) render(); });
   window.addEventListener('online', refresh);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   setInterval(() => {
     if (document.hidden) return;
     refresh();
     // The health line also ages by itself: a status nobody renews turns red.
-    if (view.active && view.tab === 'dashboard') render();
+    render();
   }, POLL_MS);
 
   start();
   apply();
 
   // Exposed for the test harness only.
-  window.__desk = { get desk() { return desk; }, get state() { return state; }, get status() { return status; }, view, render, push };
+  window.__desk = { get desk() { return desk; }, get state() { return state; }, get status() { return status; }, get builds() { return builds; }, view, render, push };
 }

@@ -1,6 +1,6 @@
 # Tandem
 
-Our shared task list, our People list, and the Desk where the organization asks us for decisions and tells us what it did: one board by topic and owner, the people we want to talk to, and what waits for us. (Called Tasks until 9 Dec 2026.) It's a web app you add to your phone's home screen; the tasks and the people themselves live in a private repo.
+The organization's way to reach us, in four pages (since 10 Dec 2026): **To do** (what only our hands can do: the organization's steps first, our own tasks below), **Decide** (choices it carries out after a tap), **Updates** (what we only need to know, alarms first, with the results of our asks) and **Org** (how it stands). Our People list is one tap away in ⚙. (Called Tasks until 9 Dec 2026.) It's a web app you add to your phone's home screen; the tasks and the people themselves live in a private repo.
 
 **App:** https://stand-in-name.github.io/tasks/ · **Data:** `stand-in-name/tasks-data` → `tasks.json` and `people.json` (private)
 
@@ -77,7 +77,8 @@ Thirty days before the token expires, the app adds a flagged task to renew it, o
 - **Adding:** pick a topic and an owner, type, tap **+**. The owner starts as you and goes back to you after each task; pick **Both** for a task that's both of ours.
 - **Shortcuts in the text:** `!` flags, `search:` files under a topic, `@gal` gives it to Gal. For example: `@gal !search: read the market report`.
 - **A task:** tap its reference (`S-12`) to copy it with the text, for a chat. Tap the rest to edit its text, topic, owner or note. ▲ flags it, ◷ marks it waiting, ○ finishes it (with undo).
-- **All | Mine** at the top, and the state chips under it, choose what you see. **Mine** shows your tasks and the ones that are both of ours. Both choices are remembered on that device.
+- **Mine | All** and the state chips at the top of To do choose what you see. **Mine**, where it opens, shows your tasks and the ones that are both of ours. Both choices are remembered on that device.
+- **The organization's items:** a task whose text starts with `Do:` is a step the organization needs from your hands. It shows first, under **Blocks work now** when it is flagged and under **The organization needs your hands** otherwise, without the `Do:`, and isn't dragged by hand. A task that starts with `See:` is a result of your ask, so it shows on Updates, where **Seen** takes it off the board.
 - **Reordering:** long-press a row, drag, then tap **Done**.
 - **Offline:** changes wait on the phone and sync when you're back online.
 - **In a computer browser:** the list sits in a centred column. ▲ and ◷ show when you hover a row, the ⠿ handle on its left drags it, and **N** jumps to the add box. Hover the note icon to see a note's first line.
@@ -133,8 +134,10 @@ index.html  app.js      UI wiring; holds no rules of its own
             store.js    GitHub's Contents API, and saving without overwriting
             sync.js     offline queue, debounced saves, polling for changes
             sw.js       caches the app itself, never the data; shows notifications
-            desk.js     the Desk: decisions that wait for us, updates on what was done
-            dash.js     the Desk's Dashboard tab: how the organization stands
+            desk.js     Decide and Updates: decisions that wait for us, updates on what was done
+            dash.js     Org: how the organization stands
+            version.js  this build, shown in ⚙ and recorded per device in builds.json
+version.json            the build GitHub Pages serves now
             push.js     turns this device's notifications on and off
 push-key.html           makes the notifications key, once (see below)
 tools/      tasks.py    the task tool; mirrors logic.js, and holds the shared backends
@@ -149,11 +152,13 @@ tests/      suite.js    logic, storage and sync checks, run in the browser
 
 ## The Desk and notifications
 
-The Desk is a third list. It shows `desk.json` of the data repo (decisions that wait for one of us, and updates on what Claude and the organization did) and saves our answers and what we have read to `desk-state.json`. The data repo's `CLAUDE.md` says how the file is written.
+**Decide** and **Updates** show `desk.json` of the data repo (decisions that wait for one of us, and updates on what Claude and the organization did) and save our answers and what we have read to `desk-state.json`. The data repo's `CLAUDE.md` says how the file is written. A decision card leads with what the change is and does (`change`, or `why` on older cards), with the answer buttons under it; the reasons, Claude's recommendation and a note fold under **More**. After a tap the card says when it was sent, and says so if the organization hasn't acted on it within 30 minutes. What isn't yours to choose now (answered, being prepared, the other founder's, settled) folds away.
 
-Its third tab, **Dashboard**, shows how the organization stands, from `status.json` of the data repo, which the organization's hourly pass copies there (the app's token reaches no other repo). Top to bottom: one health line with a colour, a shape and a word (Working, Slow, Stalled, Stopped, or No news when no status has arrived for two hours), with its details one tap away; what waits for you, with the way to Decisions and to your tasks; the stage as a line of milestones and the open bets on the direction as their questions; what is running now and what is ready next, in the goals' own words; what it did in our place and how often it changed its own plan; the other founder's count; and the workings, folded away. The tab only reads: nothing is written from it. `?desk=dashboard` in the address opens it.
+**Org** shows how the organization stands, from `status.json` of the data repo, which the organization's pass copies there on every pass (the app's token reaches no other repo). Top to bottom: one health line with a colour, a shape and a word (Working, Slow, Stalled, Stopped, or No news when no status has arrived for two hours), with its details one tap away; the loss's three scores against their targets, never summed, with a link to the founders' own page behind them when the status carries one (never the measures themselves: agents read this app); what is running now, side by side, and what is ready next; the stage as a line of milestones and the open bets on the direction; what it did in our place and how often it changed its own plan; the other founder's count; and the workings, folded away. It only reads: nothing is written from it. `?desk=dashboard` in the address opens it.
 
-The app has no server, so a notification is sent by the data repo itself: an Action there (its "clerk") runs when the Desk changes and sends what is due to each phone. Two things ring: a decision that blocks work now, and an alarm from the organization. To set it up:
+**Which build is on the phone.** ⚙ shows this build. The first time a device of a founder runs a new build, it records it in the data repo's `builds.json` (founder, device, build, when), so a change to the app counts as done only when his phone shows it, not when GitHub has it. It is a file of its own, so it never wakes the organization or meets an answer in a save. The app asks the network first for its own files (the cache is only for when there is none), and a new build reloads the app the next time you return to it.
+
+The app has no server, so a notification is sent by the data repo itself: an Action there (its "clerk") runs when the Desk changes and sends what is due to each phone. Everything the organization brings you rings once: a decision, a step for your hands, and an update marked "know this" or an alarm. To set it up:
 
 1. Once, for both of us: open `push-key.html` on a computer and follow its five steps. It makes a key in the browser and has you save it as the data repo's `PUSH_PRIVATE_KEY` secret.
 2. On each phone: open the Desk and tap **Turn on notifications**. A test notification follows within a minute. On an iPhone the app has to be on the Home Screen first (Share, then Add to Home Screen) and opened from there.

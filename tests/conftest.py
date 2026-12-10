@@ -159,7 +159,7 @@ def pages(engine, server):
 @pytest.fixture
 def page(pages):
     """One phone, connected to nothing: the app runs on its local store."""
-    return pages.open(storage={"tasks.me": "gur"})
+    return pages.open(storage={"tasks.me": "gur", "tasks.who": "all"})
 
 
 @pytest.fixture
@@ -187,6 +187,7 @@ class FakeGitHub:
         for path, body in (files or {}).items():
             self.files[path] = [body, self._sha(body)]
         self.commits = []
+        self.build_notes = []
         self.prev = {}  # path -> (sha, text) of the copy last written over
         self.stale_gets = 0  # applies to tasks.json
         self.lock = threading.Lock()
@@ -236,14 +237,17 @@ class FakeGitHub:
                 return self._send(h, 409, {"message": "conflict"})
             self.prev[path] = (sha, text)
             new = base64.b64decode(body["content"]).decode("utf-8")
-            self.files[path] = [new, self._sha(new + str(len(self.commits)))]
-            self.commits.append(body["message"])
+            self.files[path] = [new, self._sha(new + str(len(self.commits) + len(self.build_notes)))]
+            # A device saying which build it runs (builds.json) is kept apart, so
+            # the flows' own commits read as before; test_desk checks the notes.
+            (self.build_notes if path == "builds.json" else self.commits).append(body["message"])
             return self._send(h, 200, {"content": {"sha": self.files[path][1]}})
 
 
 def connected(person, owner="stand-in-name", repo="tasks-data", token="test-token", api=None):
     """localStorage for a phone that is set up and connected."""
-    s = {"tasks.me": person, "tasks.owner": owner, "tasks.repo": repo, "tasks.token": token}
+    # "All": most flows check the whole board; the default, Mine, has its own test.
+    s = {"tasks.me": person, "tasks.owner": owner, "tasks.repo": repo, "tasks.token": token, "tasks.who": "all"}
     if api:
         s["tasks.api"] = api
     return s

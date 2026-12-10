@@ -12,7 +12,7 @@ from test_ui import SHOTS, press, reload, come_back_to_the_app
 
 
 def people_view(page):
-    page.click("#list-people")
+    page.evaluate("document.getElementById('list-people').click()")
     page.wait_for_function("() => document.body.dataset.list === 'people'")
 
 
