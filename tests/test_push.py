@@ -259,7 +259,9 @@ const self_ = {
   addEventListener: (name, fn) => { handlers[name] = fn; },
   skipWaiting: async () => {},
 };
-vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), { self: self_, caches: {}, URL, fetch: () => {}, Promise });
+const logged = [];
+const caches = { open: async (name) => ({ put: async (key, res) => { logged.push([name, key, JSON.parse(await res.text())]); } }) };
+vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), { self: self_, caches, URL, fetch: () => {}, Promise, Response });
 const fire = async (name, ev) => { let p; handlers[name]({ ...ev, waitUntil: (x) => { p = x; } }); await p; };
 (async () => {
   await fire('push', { data: { json: () => ({ title: 'Let runs reach the web', body: 'Blocks work now.', tab: 'decisions', tag: 'd:web' }) } });
@@ -271,7 +273,7 @@ const fire = async (name, ev) => { let p; handlers[name]({ ...ev, waitUntil: (x)
   // tapped with the app open
   clients = [{ url: 'https://elsewhere.example/', focus: async () => {} }, { url: 'https://x.github.io/tasks/', focus: async () => { posted.push('focused'); }, postMessage: (m) => posted.push(m) }];
   await fire('notificationclick', { notification: { close() {}, data: { tab: 'weird' } } });
-  console.log(JSON.stringify({ shown, opened, posted }));
+  console.log(JSON.stringify({ shown, opened, posted, logged }));
 })();
 """
 
@@ -288,5 +290,10 @@ def test_the_service_worker_shows_every_message_and_opens_the_desk(tmp_path):
         ("Tandem", "", None, {"tab": "decisions"}),
         ("Alarm: stall", "", None, {"tab": "updates"}),
     ]
+    assert r["shown"][0][1]["renotify"] is True and r["shown"][1][1]["renotify"] is False
+    # Every push that arrives is logged for the app, so it can tell what reached the phone.
+    assert [(n, k, x["tag"], x["shown"]) for n, k, x in r["logged"]] == [
+        ("push-log", "./__push-log", "d:web", True), ("push-log", "./__push-log", "", True),
+        ("push-log", "./__push-log", "", True), ("push-log", "./__push-log", "", True)]
     assert r["opened"] == ["./?desk=updates"]
     assert r["posted"] == [{"desk": "decisions"}, "focused"]
