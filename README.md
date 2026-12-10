@@ -136,7 +136,7 @@ index.html  app.js      UI wiring; holds no rules of its own
             sw.js       caches the app itself, never the data; shows notifications
             desk.js     Decide and Updates: decisions that wait for us, updates on what was done
             dash.js     Org: how the organization stands
-            version.js  this build, shown in ⚙ and recorded per phone in desk-state.json
+            version.js  this build, shown in ⚙ and recorded per device in builds.json
 version.json            the build GitHub Pages serves now
             push.js     turns this device's notifications on and off
 push-key.html           makes the notifications key, once (see below)
@@ -156,9 +156,9 @@ tests/      suite.js    logic, storage and sync checks, run in the browser
 
 **Org** shows how the organization stands, from `status.json` of the data repo, which the organization's pass copies there on every pass (the app's token reaches no other repo). Top to bottom: one health line with a colour, a shape and a word (Working, Slow, Stalled, Stopped, or No news when no status has arrived for two hours), with its details one tap away; the loss's three scores against their targets, never summed, with a link to the founders' own page behind them when the status carries one (never the measures themselves: agents read this app); what is running now, side by side, and what is ready next; the stage as a line of milestones and the open bets on the direction; what it did in our place and how often it changed its own plan; the other founder's count; and the workings, folded away. It only reads: nothing is written from it. `?desk=dashboard` in the address opens it.
 
-**Which build is on the phone.** ⚙ shows this build. The first time a founder's phone runs a new build, it records it in `desk-state.json` under `builds`, so a change to the app counts as done only when his phone shows it, not when GitHub has it. The app asks the network first for its own files (the cache is only for when there is none), and a new build reloads the app the next time you return to it.
+**Which build is on the phone.** ⚙ shows this build. The first time a device of a founder runs a new build, it records it in the data repo's `builds.json` (founder, device, build, when), so a change to the app counts as done only when his phone shows it, not when GitHub has it. It is a file of its own, so it never wakes the organization or meets an answer in a save. The app asks the network first for its own files (the cache is only for when there is none), and a new build reloads the app the next time you return to it.
 
-The app has no server, so a notification is sent by the data repo itself: an Action there (its "clerk") runs when the Desk changes and sends what is due to each phone. Everything the organization brings you rings once: a decision, a step for your hands, and an update (an alarm says so), unless the update is marked small. To set it up:
+The app has no server, so a notification is sent by the data repo itself: an Action there (its "clerk") runs when the Desk changes and sends what is due to each phone. Everything the organization brings you rings once: a decision, a step for your hands, and an update marked "know this" or an alarm. To set it up:
 
 1. Once, for both of us: open `push-key.html` on a computer and follow its five steps. It makes a key in the browser and has you save it as the data repo's `PUSH_PRIVATE_KEY` secret.
 2. On each phone: open the Desk and tap **Turn on notifications**. A test notification follows within a minute. On an iPhone the app has to be on the Home Screen first (Share, then Add to Home Screen) and opened from there.

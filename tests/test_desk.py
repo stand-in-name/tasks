@@ -228,19 +228,21 @@ def test_updates_holds_alarms_first_and_the_results_of_his_asks(pages):
     assert pg.query_selector("[data-task=t_see]") is None
 
 
-def test_each_phone_records_the_build_it_runs_once(pages):
+def test_each_device_records_the_build_it_runs_once(pages):
     gh = board_fake()
     pg = open_desk(pages, gh, "gur")
-    pg.wait_for_function("() => window.__desk.state.pending.length === 0 && window.__desk.state.status === 'idle'")
+    pg.wait_for_function("() => window.__desk.builds.loaded && window.__desk.builds.pending.length === 0 && window.__desk.builds.status === 'idle'")
     build = pg.evaluate("() => import('./version.js').then((m) => m.BUILD)")
-    saved = gh.state("desk-state.json")
-    assert saved["builds"]["gur"]["build"] == build
-    assert gh.build_notes == [f"desk: gur's phone runs the app's build {build}"]
-    # Opening it again writes nothing more.
-    open_desk(pages, gh, "gur")
+    devs = gh.state("builds.json")["builds"]["gur"]
+    assert [d["build"] for d in devs.values()] == [build]
+    assert gh.build_notes == [f"app: a device of gur runs build {build}"]
+    # The same device again writes nothing more; a second device adds its own line.
+    pg.reload()
+    pg.wait_for_function("() => !!window.__desk && window.__desk.builds && window.__desk.builds.loaded")
+    pg.wait_for_timeout(300)
     assert len(gh.build_notes) == 1
-    # Answers keep the builds, and the builds keep the answers.
-    pg.click("[data-id=pause] .desk-opt >> text=Pause it")
-    pg.wait_for_function("() => window.__desk.state.pending.length === 0 && window.__desk.state.status === 'idle'")
-    saved = gh.state("desk-state.json")
-    assert saved["builds"]["gur"]["build"] == build and saved["answers"]["gur"]["pause"]["choice"] == "Pause it"
+    other = open_desk(pages, gh, "gur")
+    other.wait_for_function("() => window.__desk.builds.pending.length === 0 && window.__desk.builds.status === 'idle'")
+    assert len(gh.state("builds.json")["builds"]["gur"]) == 2
+    # It stays out of desk-state.json, which answers and the wake use.
+    assert "builds" not in json.loads(gh.files.get("desk-state.json", ["{}"])[0] or "{}")

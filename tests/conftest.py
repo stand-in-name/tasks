@@ -238,9 +238,9 @@ class FakeGitHub:
             self.prev[path] = (sha, text)
             new = base64.b64decode(body["content"]).decode("utf-8")
             self.files[path] = [new, self._sha(new + str(len(self.commits) + len(self.build_notes)))]
-            # A phone saying which build it runs is kept apart, so the flows'
-            # own commits read as before; test_desk checks the build notes.
-            (self.build_notes if "runs the app's build" in body["message"] else self.commits).append(body["message"])
+            # A device saying which build it runs (builds.json) is kept apart, so
+            # the flows' own commits read as before; test_desk checks the notes.
+            (self.build_notes if path == "builds.json" else self.commits).append(body["message"])
             return self._send(h, 200, {"content": {"sha": self.files[path][1]}})
 
 

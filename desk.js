@@ -4,9 +4,11 @@
 // task list. In three files of the data repo:
 //   desk.json        decisions and updates. Written by Claude and the
 //                    organization, only read here.
-//   desk-state.json  each founder's answers, what he has read, and the build
-//                    of the app his phone last ran. Written only here, through
-//                    the same store and sync engine as the lists.
+//   desk-state.json  each founder's answers and what he has read. Written only
+//                    here, through the same store and sync engine as the lists.
+//   builds.json      the build of the app each founder's devices last ran.
+//                    Written only here; a file of its own, so it never wakes
+//                    the organization or meets an answer in a save.
 //   status.json      the organization's status, copied here by its hourly
 //                    pass. Only read here; the Dashboard tab (dash.js) shows it.
 // Turning this device's notifications on and off is in push.js.
@@ -15,7 +17,7 @@
 
 import { GitHubStore, LocalStore } from './store.js';
 import { Sync } from './sync.js';
-import { createPush } from './push.js';
+import { createPush, deviceName } from './push.js';
 import { STATUS_PATH, STATUS_CODEC, dashModel, renderDash } from './dash.js';
 import { itemKind, plainText, blocksWork } from './logic.js';
 import { BUILD } from './version.js';
@@ -53,11 +55,6 @@ function normalizeState(raw) {
   const out = { version: 1, answers: {}, read: {} };
   for (const [who, a] of Object.entries(bag(raw.answers))) out.answers[who] = { ...bag(a) };
   for (const [who, r] of Object.entries(bag(raw.read))) out.read[who] = { ...bag(r) };
-  const builds = bag(raw.builds);
-  if (Object.keys(builds).length) {
-    out.builds = {};
-    for (const [who, b] of Object.entries(builds)) out.builds[who] = { ...bag(b) };
-  }
   return out;
 }
 
@@ -77,10 +74,6 @@ export function applyStateMutation(state, m) {
       else delete mine[id];
     }
     s.read[m.who] = mine;
-  } else if (m.op === 'build') {
-    // Which build of the app this founder's phone runs: the proof that a
-    // change to the app reached him, not only GitHub (9 Dec retro).
-    s.builds = { ...bag(s.builds), [m.who]: { build: String(m.build), at: m.at } };
   }
   return s;
 }
@@ -103,8 +96,40 @@ export const STATE_CODEC = {
     const m = ms[0];
     if (m.op === 'answer') return `desk: ${m.who} answered ${m.id}: ${String(m.choice).slice(0, 50)}`;
     if (m.op === 'unanswer') return `desk: ${m.who} reopened ${m.id}`;
-    if (m.op === 'build') return `desk: ${m.who}'s phone runs the app's build ${m.build}`;
     return `desk: ${m.who} read ${(m.ids || []).length} update${(m.ids || []).length === 1 ? '' : 's'}`;
+  },
+};
+
+// builds.json: which build of the app each device of each founder last ran,
+// the proof that a change to the app reached him, not only GitHub (9 Dec
+// retro). Keyed by device, so two devices on two builds never overwrite each
+// other: each writes once per build.
+const BUILDS_PATH = 'builds.json';
+
+function applyBuild(state, m) {
+  const s = { version: 1, builds: {} };
+  for (const [who, devs] of Object.entries(bag(bag(state).builds))) s.builds[who] = { ...bag(devs) };
+  if (!m || m.op !== 'build' || !m.who || !m.device) return s;
+  s.builds[m.who] = { ...s.builds[m.who], [m.device]: { build: String(m.build), at: m.at, on: m.on || '' } };
+  return s;
+}
+
+export const BUILDS_CODEC = {
+  emptyState: () => ({ version: 1, builds: {} }),
+  deserialize(text) {
+    try {
+      const raw = JSON.parse(text);
+      return raw && typeof raw === 'object' ? applyBuild(raw, null) : null;
+    } catch {
+      return null;
+    }
+  },
+  serialize: (s) => JSON.stringify(s, null, 1) + '\n',
+  applyMutation: applyBuild,
+  applyAll: (s, ms) => ms.reduce(applyBuild, s),
+  commitMessage: (ms) => {
+    const m = ms[ms.length - 1] || {};
+    return `app: a device of ${m.who || 'someone'} runs build ${m.build || '?'}`;
   },
 };
 
@@ -205,6 +230,7 @@ function boot() {
   let desk;
   let state;
   let status;
+  let builds;
   function start() {
     const pending = state ? state.pending : null;
     desk = makeSync(DESK_PATH, DESK_CODEC, { mirror: 'desk.mirror', queue: 'desk.queue' }, 'desk.local');
@@ -212,18 +238,30 @@ function boot() {
     status = makeSync(STATUS_PATH, STATUS_CODEC, { mirror: 'desk.status.mirror', queue: 'desk.status.queue' }, 'desk.status.local');
     if (pending) state.pending = pending;
     for (const s of [desk, state, status]) s.addEventListener('state', render);
-    state.addEventListener('state', noteBuild);
-    return Promise.all([desk.start(), state.start(), status.start()]).then(render).then(() => { noteBuild(); if (connected()) push.check(); });
+    builds = makeSync(BUILDS_PATH, BUILDS_CODEC, { mirror: 'desk.builds.mirror', queue: 'desk.builds.queue' }, 'desk.builds.local');
+    builds.addEventListener('state', noteBuild);
+    builds.start().then(noteBuild);
+    return Promise.all([desk.start(), state.start(), status.start()]).then(render).then(() => { if (connected()) push.check(); });
   }
 
-  // Once per build and founder: this phone runs BUILD. Only on a real copy of
-  // desk-state.json from GitHub, so a phone that is offline writes nothing.
+  // Once per build, founder and device: this device runs BUILD. Only on a
+  // real copy of builds.json from GitHub, so an offline device writes nothing.
+  function deviceId() {
+    let id = get('desk.device');
+    if (!id) {
+      const b = new Uint8Array(5);
+      crypto.getRandomValues(b);
+      id = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+      set('desk.device', id);
+    }
+    return id;
+  }
   function noteBuild() {
     const who = me();
-    if (!who || !connected() || !state || !state.loaded) return;
-    const had = bag(bag(state.state.builds)[who]);
-    if (had.build === BUILD) return;
-    state.apply({ op: 'build', who, build: BUILD, at: new Date().toISOString() });
+    if (!who || !connected() || !builds || !builds.loaded || builds.pending.length) return;
+    const dev = deviceId();
+    if (bag(bag(builds.state.builds)[who])[dev] && builds.state.builds[who][dev].build === BUILD) return;
+    builds.apply({ op: 'build', who, device: dev, build: BUILD, at: new Date().toISOString(), on: deviceName(navigator.userAgent) });
   }
 
   // --- small DOM helper: text only ever goes in as text ---
@@ -673,5 +711,5 @@ function boot() {
   apply();
 
   // Exposed for the test harness only.
-  window.__desk = { get desk() { return desk; }, get state() { return state; }, get status() { return status; }, view, render, push };
+  window.__desk = { get desk() { return desk; }, get state() { return state; }, get status() { return status; }, get builds() { return builds; }, view, render, push };
 }
