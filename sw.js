@@ -1,7 +1,10 @@
 // App-shell cache. Bump CACHE (and BUILD in version.js) whenever the shell
 // changes — the old cache is dropped on activate, so the phone can't get
 // stuck on a stale build.
-const CACHE = 'tasks-v13';
+const CACHE = 'tasks-v14';
+// Not an app-shell cache: kept across builds, read by desk.js.
+const PUSH_LOG = 'push-log';
+const PUSH_LOG_KEY = './__push-log';
 
 const SHELL = [
   './',
@@ -35,7 +38,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== PUSH_LOG).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -75,14 +78,23 @@ self.addEventListener('push', (e) => {
     d = { body: e.data ? e.data.text() : '' };
   }
   const tab = ['updates', 'tasks'].includes(d.tab) ? d.tab : 'decisions';
+  // Every push that reaches this phone is logged here, shown or not, so the
+  // app can tell "nothing arrived" from "arrived but not shown" (10 Dec: Gur's
+  // phone showed nothing while the push service took every message).
+  const log = (shown, error) => Promise.resolve()
+    .then(() => caches.open(PUSH_LOG))
+    .then((c) => c.put(PUSH_LOG_KEY, new Response(JSON.stringify({ at: new Date().toISOString(), tag: String(d.tag || ''), shown, error: error || '' }))))
+    .catch(() => {});
   e.waitUntil(
     self.registration.showNotification(String(d.title || 'Tandem'), {
       body: String(d.body || ''),
       tag: d.tag ? String(d.tag) : undefined,
+      // A new message with a tag already in the shade still rings, not only replaces it.
+      renotify: !!d.tag,
       icon: './icons/icon-192.png',
       badge: './icons/badge-96.png',
       data: { tab },
-    })
+    }).then(() => log(true), (err) => log(false, String(err && err.message || err)))
   );
 });
 

@@ -110,7 +110,10 @@ function applyBuild(state, m) {
   const s = { version: 1, builds: {} };
   for (const [who, devs] of Object.entries(bag(bag(state).builds))) s.builds[who] = { ...bag(devs) };
   if (!m || m.op !== 'build' || !m.who || !m.device) return s;
-  s.builds[m.who] = { ...s.builds[m.who], [m.device]: { build: String(m.build), at: m.at, on: m.on || '' } };
+  const row = { build: String(m.build), at: m.at, on: m.on || '' };
+  if (m.push) row.push = m.push; // the last notification that reached this device, as its service worker logged it
+  if (m.perm) row.perm = m.perm; // this device's notification permission
+  s.builds[m.who] = { ...s.builds[m.who], [m.device]: row };
   return s;
 }
 
@@ -256,12 +259,27 @@ function boot() {
     }
     return id;
   }
+  // What this device's service worker logged of the last notification that
+  // reached it (sw.js), or null.
+  let lastPush = null;
+  function readPushLog() {
+    if (!('caches' in window)) return Promise.resolve(null);
+    return caches.open('push-log').then((c) => c.match('./__push-log')).then((r) => (r ? r.json() : null)).catch(() => null)
+      .then((x) => { lastPush = x && x.at ? x : null; return lastPush; });
+  }
+  const perm = () => (typeof Notification !== 'undefined' ? Notification.permission : 'none');
   function noteBuild() {
     const who = me();
     if (!who || !connected() || !builds || !builds.loaded || builds.pending.length) return;
     const dev = deviceId();
-    if (bag(bag(builds.state.builds)[who])[dev] && builds.state.builds[who][dev].build === BUILD) return;
-    builds.apply({ op: 'build', who, device: dev, build: BUILD, at: new Date().toISOString(), on: deviceName(navigator.userAgent) });
+    readPushLog().then((p) => {
+      if (builds.pending.length) return;
+      const had = bag(bag(bag(builds.state.builds)[who])[dev]);
+      const pushAt = p ? `${p.at}${p.shown === false ? ` not shown: ${p.error}` : ''}` : '';
+      if (had.build === BUILD && (had.push || '') === pushAt && (had.perm || '') === perm()) return;
+      builds.apply({ op: 'build', who, device: dev, build: BUILD, at: new Date().toISOString(), on: deviceName(navigator.userAgent), push: pushAt, perm: perm() });
+      render();
+    });
   }
 
   // --- small DOM helper: text only ever goes in as text ---
@@ -447,6 +465,9 @@ function boot() {
       acts.push(top ? btn('push-hide', 'Hide this', hide(true)) : btn('push-show', 'How', hide(false)));
     } else if (st === 'on') {
       kids.push(h('p', { text: 'Notifications are on for this device.' }));
+      kids.push(h('p', { class: 'desk-push-last', text: lastPush
+        ? `The last one reached this device ${new Date(lastPush.at).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false })}${lastPush.shown === false ? `, but it couldn’t be shown: ${lastPush.error}` : ''}.`
+        : 'No notification has reached this device since this build.' }));
       acts.push(btn('push-test', 'Send a test', () => push.test()), btn('push-off', 'Turn off', () => push.turnOff()));
     } else if (st === 'blocked') {
       kids.push(h('p', { text: 'Notifications are blocked for this app in this device’s settings.' }));
@@ -699,7 +720,7 @@ function boot() {
   // The board changes under the Updates page and the counts: keep up with it.
   window.addEventListener('board', () => { if (desk && state) render(); });
   window.addEventListener('online', refresh);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); noteBuild(); } });
   setInterval(() => {
     if (document.hidden) return;
     refresh();
