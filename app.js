@@ -8,6 +8,7 @@ import {
   taskRef, refLine, itemKind, plainText, orgSteps, ownGroups, blocksWork,
 } from './logic.js';
 import { BUILD } from './version.js';
+import { wirePull } from './refresh.js';
 import * as P from './people.js';
 import { GitHubStore, LocalStore } from './store.js';
 import { Sync } from './sync.js';
@@ -1124,6 +1125,9 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) both((s) => { s.refresh(); s.flushSoon(0); });
 });
 setInterval(() => { if (!document.hidden) both((s) => s.refresh()); }, POLL_MS);
+// A pull down from the top fetches everything again, and a newer build if there is one.
+window.addEventListener('app-refresh', () => both((s) => { s.refresh(); s.flushSoon(0); }));
+const pull = wirePull({ note: (t) => showNote(t) });
 
 // Updates. A home-screen app is resumed, not reloaded, so on its own it could
 // keep showing an old build for days. On every return to the app we ask for a
@@ -1153,4 +1157,4 @@ if ('serviceWorker' in navigator) {
 }
 
 // Exposed for the test harness only.
-window.__tasks = { get sync() { return sync; }, get psync() { return psync; }, render, view, completeTask };
+window.__tasks = { get sync() { return sync; }, get psync() { return psync; }, render, view, completeTask, pull };
