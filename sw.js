@@ -1,7 +1,7 @@
 // App-shell cache. Bump CACHE (and BUILD in version.js) whenever the shell
 // changes — the old cache is dropped on activate, so the phone can't get
 // stuck on a stale build.
-const CACHE = 'tasks-v14';
+const CACHE = 'tasks-v15';
 // Not an app-shell cache: kept across builds, read by desk.js.
 const PUSH_LOG = 'push-log';
 const PUSH_LOG_KEY = './__push-log';
@@ -18,6 +18,7 @@ const SHELL = [
   './desk.js',
   './dash.js',
   './push.js',
+  './refresh.js',
   './desk.css',
   './version.js',
   './manifest.webmanifest',
@@ -50,6 +51,8 @@ self.addEventListener('fetch', (e) => {
   // queue in localStorage); a cached API response would be actively harmful.
   if (url.origin !== self.location.origin) return;
   if (e.request.method !== 'GET') return;
+  // Which build Pages serves now is asked of the network alone (pull to refresh).
+  if (url.pathname.endsWith('/version.json')) return;
 
   // Network first, so an open app is the build GitHub serves now; the cache
   // only when there is no network, or it takes more than 4 seconds.

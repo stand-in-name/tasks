@@ -720,6 +720,7 @@ function boot() {
   // The board changes under the Updates page and the counts: keep up with it.
   window.addEventListener('board', () => { if (desk && state) render(); });
   window.addEventListener('online', refresh);
+  window.addEventListener('app-refresh', () => { if (desk && state) refresh(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); noteBuild(); } });
   setInterval(() => {
     if (document.hidden) return;

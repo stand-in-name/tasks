@@ -80,6 +80,7 @@ Thirty days before the token expires, the app adds a flagged task to renew it, o
 - **Mine | All** and the state chips at the top of To do choose what you see. **Mine**, where it opens, shows your tasks and the ones that are both of ours. Both choices are remembered on that device.
 - **The organization's items:** a task whose text starts with `Do:` is a step the organization needs from your hands. It shows first, under **Blocks work now** when it is flagged and under **The organization needs your hands** otherwise, without the `Do:`, and isn't dragged by hand. A task that starts with `See:` is a result of your ask, so it shows on Updates, where **Seen** takes it off the board.
 - **Reordering:** long-press a row, drag, then tap **Done**.
+- **Refreshing:** pull down from the top of any page. It fetches every list again and, when a newer build is out, loads it. Otherwise the app checks once a minute and each time you come back to it.
 - **Offline:** changes wait on the phone and sync when you're back online.
 - **In a computer browser:** the list sits in a centred column. ▲ and ◷ show when you hover a row, the ⠿ handle on its left drags it, and **N** jumps to the add box. Hover the note icon to see a note's first line.
 
