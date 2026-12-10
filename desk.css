@@ -202,3 +202,72 @@ body[data-desk] { padding-bottom: calc(40px + var(--safe-b)); }
 .dash-list.small { font-size: 14px; color: var(--muted); gap: 7px; }
 .dash-workings { margin-top: 20px; }
 .dash-workings .desk-facts { margin-top: 8px; font-size: 13.5px; }
+
+/* --- Four pages at the top (10 Dec): To do, Decide, Updates, Org. ---------------
+   They share the bar with the sync status and the gear, so on a phone the
+   buttons share the width evenly and give up their padding. */
+.bar .tabs { flex: 1 1 auto; min-width: 0; }
+.bar .tabs .seg-btn { flex: 1 1 auto; min-width: 0; padding: 0 6px; white-space: nowrap; }
+.bar .tabs .dash-mark { margin-inline-start: 5px; }
+.bar .tabs .desk-n { margin-inline-start: 4px; }
+@media (max-width: 400px) {
+  .bar { padding-inline: 6px; gap: 4px; }
+  .bar .tabs { padding: 2px; gap: 0; }
+  .bar .tabs .seg-btn { font-size: 13px; padding: 0 2px; }
+  .bar .tabs .desk-n { margin-inline-start: 2px; padding: 1px 4px; min-width: 15px; font-size: 10.5px; }
+  .bar .icon-btn { min-width: 34px; }
+}
+
+/* Mine | All sits with the state chips, on To do only. */
+.filters .who { flex: 0 0 auto; padding: 2px; }
+.filters .who .seg-btn { min-height: 30px; min-width: 0; padding: 0 11px; font-size: 13px; }
+
+/* To do: the organization's steps first, then your own tasks by topic. */
+.steps .topic-head { cursor: default; }
+.steps-blocks .topic-head { color: var(--flag); }
+.steps-blocks .task { box-shadow: inset 3px 0 0 var(--flag); }
+.todo-own {
+  margin: 18px 14px 2px; font-size: 12px; font-weight: 700; letter-spacing: .05em;
+  text-transform: uppercase; color: var(--muted);
+}
+
+/* Decide: what the choice changes is the one line to read. */
+.desk-what { font-size: 15.5px; line-height: 1.4; }
+.desk-acted { font-size: 13.5px; color: var(--muted); }
+.desk-acted.late { color: var(--wait); font-weight: 600; }
+.desk-fold { margin-top: 18px; }
+.desk-fold > summary {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 10px; cursor: pointer;
+  padding: 10px 2px; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+.desk-fold[open] > summary { margin-bottom: 8px; }
+
+/* Updates: alarms in red, the results of your asks beside them. */
+.desk-up.alarm { border-color: color-mix(in srgb, var(--flag) 45%, var(--line)); background: color-mix(in srgb, var(--flag) 7%, var(--bg)); }
+.desk-up.alarm .kind { color: var(--flag); }
+.desk-up.result h3 { font-size: 15.5px; }
+
+/* Settings: the People list and this build. */
+.s-more { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.s-more .link { padding: 0; min-height: 32px; text-decoration: underline; }
+#s-build { font-size: 12.5px; }
+
+/* Org: the loss's three scores, each a bar from 0 (best) to 1 (worst) with its target. */
+.dash-pillar { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.dash-prow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.dash-prow h4 { font-size: 15px; font-weight: 650; }
+.dash-pword { font-size: 12.5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.dash-pword.short { color: var(--flag); }
+.dash-pword.ok { color: var(--accent); }
+.dash-bar { position: relative; height: 10px; border-radius: 5px; background: var(--surface); border: 1px solid var(--line); }
+.dash-bar .fill { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: var(--accent); }
+.dash-pillar.short .dash-bar .fill { background: var(--flag); }
+.dash-bar .target { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text); }
+.dash-days { display: flex; gap: 4px; }
+.dash-days i { width: 14px; height: 6px; border-radius: 2px; background: var(--line); }
+.dash-days i.ok { background: var(--accent); }
+.dash-days i.short { background: var(--flag); opacity: .75; }
+.dash-pillar + .dash-sub { margin-top: 2px; }
+.desk-open { font-size: 15px; font-weight: 600; color: var(--accent); }
+#desk-older-read { margin-top: 8px; padding: 0; min-height: 32px; text-decoration: underline; }

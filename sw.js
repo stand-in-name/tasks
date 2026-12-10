@@ -1,6 +1,7 @@
-// App-shell cache. Bump CACHE whenever the shell changes — the old cache is
-// dropped on activate, so the phone can't get stuck on a stale build.
-const CACHE = 'tasks-v12';
+// App-shell cache. Bump CACHE (and BUILD in version.js) whenever the shell
+// changes — the old cache is dropped on activate, so the phone can't get
+// stuck on a stale build.
+const CACHE = 'tasks-v13';
 
 const SHELL = [
   './',
@@ -15,6 +16,7 @@ const SHELL = [
   './dash.js',
   './push.js',
   './desk.css',
+  './version.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -22,7 +24,12 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's own HTTP cache (GitHub Pages lets it
+  // keep a file ten minutes), which could otherwise fill the new cache with
+  // the old build's files: the phone showed an old version on 9 Dec.
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -41,20 +48,19 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   if (e.request.method !== 'GET') return;
 
-  // Stale-while-revalidate: instant on a cold subway platform, still fresh
-  // by the next launch.
-  e.respondWith(
-    caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(e.request, { ignoreSearch: true });
-      const network = fetch(e.request)
-        .then((res) => {
-          if (res && res.ok) cache.put(e.request, res.clone());
-          return res;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
-  );
+  // Network first, so an open app is the build GitHub serves now; the cache
+  // only when there is no network, or it takes more than 4 seconds.
+  e.respondWith(caches.open(CACHE).then((cache) => {
+    const net = fetch(e.request, { cache: 'no-cache' }).then((res) => {
+      if (res && res.ok) cache.put(e.request, res.clone());
+      return res;
+    });
+    const cached = () => cache.match(e.request, { ignoreSearch: true });
+    const slow = new Promise((resolve) => setTimeout(resolve, 4000)).then(cached);
+    return Promise.race([net.catch(cached), slow.then((hit) => hit || net)])
+      .then((res) => res || net)
+      .catch(() => cached().then((hit) => hit || Response.error()));
+  }));
 });
 
 // --- notifications -------------------------------------------------------------

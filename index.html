@@ -14,15 +14,16 @@
 <body>
 
 <header class="bar">
-  <h1 class="sr-only">Tandem: tasks, people and the desk</h1>
-  <div id="lists" class="seg" role="group" aria-label="Which list">
-    <button type="button" id="list-tasks" class="seg-btn" aria-pressed="true">Tasks</button>
-    <button type="button" id="list-people" class="seg-btn" aria-pressed="false">People</button>
-    <button type="button" id="list-desk" class="seg-btn" aria-pressed="false">Desk<b id="desk-n" class="desk-n" hidden></b></button>
-  </div>
-  <div id="who" class="seg" role="group" aria-label="Whose tasks">
-    <button type="button" id="who-all" class="seg-btn" aria-pressed="true">All</button>
-    <button type="button" id="who-mine" class="seg-btn" aria-pressed="false">Mine</button>
+  <h1 class="sr-only">Tandem: what the organization needs from you</h1>
+  <!-- Four places, one for each kind of thing the organization brings you
+       (both founders, 9 Dec): what only your hands can do, what you choose,
+       what you only need to know, and how the organization stands. -->
+  <div id="lists" class="seg tabs" role="group" aria-label="Which page">
+    <button type="button" id="list-tasks" class="seg-btn" aria-pressed="true">To do<b id="todo-n" class="desk-n" hidden></b></button>
+    <button type="button" id="list-decide" class="seg-btn" aria-pressed="false">Decide<b id="desk-n" class="desk-n" hidden></b></button>
+    <button type="button" id="list-updates" class="seg-btn" aria-pressed="false">Updates<b id="up-n" class="desk-n" hidden></b></button>
+    <button type="button" id="list-dash" class="seg-btn" aria-pressed="false">Org<b id="dash-n" class="dash-mark grey" aria-label="No status yet"></b></button>
+    <button type="button" id="list-people" class="people-entry" aria-pressed="false" hidden>People</button>
   </div>
   <div class="bar-right">
     <span id="status" class="status" title="sync status" aria-live="polite"></span>
@@ -33,6 +34,10 @@
 <div id="banner" class="banner" hidden></div>
 
 <nav id="tfilters" class="filters" aria-label="Visible task states">
+  <div id="who" class="seg who" role="group" aria-label="Whose tasks">
+    <button type="button" id="who-mine" class="seg-btn" aria-pressed="true">Mine</button>
+    <button type="button" id="who-all" class="seg-btn" aria-pressed="false">All</button>
+  </div>
   <label class="chip chip-flagged">
     <input type="checkbox" id="f-flagged" checked>
     <span class="chip-face"><span class="gly">▲</span> Flagged <b id="c-flagged">0</b></span>
@@ -207,6 +212,10 @@
       <label class="field"><span>Data repo</span><input id="s-repo" type="text" autocapitalize="off" spellcheck="false"></label>
       <label class="field"><span>File path</span><input id="s-path" type="text" autocapitalize="off" spellcheck="false"></label>
     </details>
+    <div class="field s-more">
+      <button type="button" id="s-people" class="link">Open the People list</button>
+      <span id="s-build" class="muted"></span>
+    </div>
     <p id="s-msg" class="muted"></p>
     <menu>
       <button value="cancel" class="link">Cancel</button>

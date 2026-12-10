@@ -5,8 +5,9 @@
 import {
   grouped, counts, isStale, daysOld, ownerLabel, sharedLabel, ownedBy,
   addMutation, toggleStateMutation, makeId, parseQuickAdd, effectiveTopic, resolveTopic,
-  taskRef, refLine,
+  taskRef, refLine, itemKind, plainText, orgSteps, ownGroups, blocksWork,
 } from './logic.js';
+import { BUILD } from './version.js';
 import * as P from './people.js';
 import { GitHubStore, LocalStore } from './store.js';
 import { Sync } from './sync.js';
@@ -42,7 +43,8 @@ const view = {
   list: new URLSearchParams(location.search).get('desk') === 'tasks' ? 'tasks' : get('tasks.list') === 'people' ? 'people' : 'tasks',
   filters: read('tasks.filters', { flagged: true, normal: true, waiting: true }),
   collapsed: read('tasks.collapsed', {}),
-  who: get('tasks.who') === 'mine' ? 'mine' : 'all',
+  // To do opens on your own: Mine, unless you chose All on this device.
+  who: get('tasks.who') === 'all' ? 'all' : 'mine',
   // People filters. The search box is left out on purpose: a search that is
   // still there next week reads as people having gone missing.
   pf: { ...P.NO_FILTERS, ...read('people.filters', {}), q: '' },
@@ -116,6 +118,7 @@ function render() {
   $('list-tasks').setAttribute('aria-pressed', String(!people));
   $('list-people').setAttribute('aria-pressed', String(people));
   for (const id of ['tfilters', 'list', 'add']) $(id).hidden = people;
+  renderTodoCount();
   for (const id of ['pfilters', 'plist', 'padd']) $(id).hidden = !people;
   if (people) {
     $('empty').hidden = true;
@@ -125,25 +128,49 @@ function render() {
     renderTasks();
   }
   renderWho();
+  // The Desk's pages count and show the board's "Do:" and "See:" items too.
+  window.dispatchEvent(new Event('board'));
+}
+
+// The To do tab's count: the organization's steps that are yours, red when one
+// blocks work. Your own tasks don't count: you put them there yourself.
+function renderTodoCount() {
+  const steps = me() ? orgSteps(sync.state, { flagged: true, normal: true, waiting: false }, me()) : [];
+  const b = $('todo-n');
+  b.hidden = steps.length === 0;
+  b.textContent = steps.length;
+  b.dataset.hot = String(steps.some(blocksWork));
 }
 
 function renderTasks() {
   const state = sync.state;
   const owner = ownerFilter();
-  const groups = grouped(state, view.filters, owner);
+  const groups = ownGroups(state, view.filters, owner);
+  const steps = orgSteps(state, view.filters, owner);
   const list = $('list');
   const now = new Date().toISOString();
 
-  list.replaceChildren(...groups.map((g) => topicSection(g, now, owner)));
+  const sections = [];
+  const hot = steps.filter(blocksWork);
+  const rest = steps.filter((t) => !blocksWork(t));
+  if (hot.length) sections.push(stepsSection('blocks', 'Blocks work now', hot, now, owner));
+  if (rest.length) sections.push(stepsSection('org', 'The organization needs your hands', rest, now, owner));
+  if (groups.length && steps.length) {
+    const h = document.createElement('h2');
+    h.className = 'todo-own';
+    h.textContent = owner ? 'Your own' : 'Your own tasks';
+    sections.push(h);
+  }
+  list.replaceChildren(...sections, ...groups.map((g) => topicSection(g, now, owner)));
 
-  const c = counts(state, owner);
+  const c = counts({ ...state, tasks: state.tasks.filter((t) => itemKind(t) !== 'see') }, owner);
   $('c-flagged').textContent = c.flagged;
   $('c-normal').textContent = c.normal;
   $('c-waiting').textContent = c.waiting;
 
   const hidden = c.total - groups.reduce((n, g) => n + g.tasks.length, 0);
   const empty = $('empty');
-  if (groups.length === 0) {
+  if (groups.length === 0 && steps.length === 0) {
     empty.hidden = false;
     const cfg = config();
     const connected = cfg.owner && cfg.repo && cfg.token;
@@ -168,10 +195,29 @@ function renderTasks() {
 
 function renderWho() {
   const mine = view.who === 'mine' && !!me();
+  // Mine | All leads the filter row of whichever list is open.
+  const row = view.list === 'people' ? document.querySelector('#pfilters .filters') : $('tfilters');
+  if (row && $('who').parentElement !== row) row.prepend($('who'));
   $('who').hidden = !hasPeople();
   $('who').setAttribute('aria-label', view.list === 'people' ? 'Whose contacts' : 'Whose tasks');
   $('who-all').setAttribute('aria-pressed', String(!mine));
   $('who-mine').setAttribute('aria-pressed', String(mine));
+}
+
+// The organization's steps for you: not grouped by topic, not reordered by
+// hand (their order is the organization's: what blocks work first).
+function stepsSection(key, title, tasks, now, owner) {
+  const sec = document.createElement('section');
+  sec.className = `topic steps steps-${key}`;
+  sec.dataset.section = key;
+  const head = document.createElement('h2');
+  head.className = 'topic-head';
+  head.innerHTML = `<span>${escapeHtml(title)}</span><span class="count">${tasks.length}</span>`;
+  const ul = document.createElement('ul');
+  ul.className = 'tasks';
+  tasks.forEach((t) => ul.appendChild(taskRow(t, now, owner, true)));
+  sec.append(head, ul);
+  return sec;
 }
 
 function topicSection({ topic, tasks }, now, owner) {
@@ -200,7 +246,7 @@ function topicSection({ topic, tasks }, now, owner) {
   return sec;
 }
 
-function taskRow(task, now, ownerShown) {
+function taskRow(task, now, ownerShown, fixed = false) {
   const li = document.createElement('li');
   li.className = 'task';
   li.dataset.id = task.id;
@@ -223,7 +269,7 @@ function taskRow(task, now, ownerShown) {
   // into a column on the right; on a phone it renders exactly as before.
   const label = document.createElement('span');
   label.className = 'label';
-  label.textContent = task.text;
+  label.textContent = fixed ? plainText(task) : task.text;
   // The task's reference, S-12. Tapping it copies the reference and the text,
   // to paste into a chat that works on the task.
   const ref = document.createElement('span');
@@ -283,7 +329,7 @@ function taskRow(task, now, ownerShown) {
   grip.title = 'Drag to move';
   grip.setAttribute('aria-hidden', 'true');
   grip.addEventListener('pointerdown', (e) => {
-    if (reordering || e.button !== 0) return;
+    if (fixed || reordering || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation(); // keep the row's long-press timer out of it
     gripDrag = true;
@@ -291,8 +337,9 @@ function taskRow(task, now, ownerShown) {
     beginDrag(e, li);
   });
 
+  if (fixed) li.dataset.fixed = '';
   li.append(grip, done, text, flag, wait);
-  attachLongPress(li);
+  if (!fixed) attachLongPress(li);
   return li;
 }
 
@@ -843,6 +890,13 @@ function openSettings(message) {
 }
 
 $('settings-btn').addEventListener('click', () => openSettings());
+// People left the top of the app (Gur, 9 Dec: "we never use this tab"); it
+// stays one tap away here, with its data and tools unchanged.
+$('s-people').addEventListener('click', () => {
+  $('settings').close('cancel');
+  $('list-people').click();
+});
+$('s-build').textContent = `This build: ${BUILD}`;
 
 $('settings').addEventListener('close', async () => {
   if ($('settings').returnValue !== 'save') return;
@@ -1099,4 +1153,4 @@ if ('serviceWorker' in navigator) {
 }
 
 // Exposed for the test harness only.
-window.__tasks = { get sync() { return sync; }, get psync() { return psync; }, render, view };
+window.__tasks = { get sync() { return sync; }, get psync() { return psync; }, render, view, completeTask };

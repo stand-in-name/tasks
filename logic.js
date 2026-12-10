@@ -383,3 +383,37 @@ export function deserialize(text) {
   for (const [k, v] of Object.entries(raw)) if (!TOP_KEYS.includes(k)) state[k] = v;
   return withNumbers(state);
 }
+
+// --- what kind of thing a board item is -------------------------------------------
+// The organization files two kinds of item on the board (both founders, 9 Dec;
+// Gur, 10 Dec): "Do: ..." is a step only a founder's hands can do, and flagged
+// it blocks work and rings his phone; "See: ..." is a result of his ask, which
+// is something only to know, so the app shows it with the updates and "Seen"
+// takes it off the board. Everything else is a founder's own task.
+
+export function itemKind(task) {
+  const t = String((task && task.text) || '');
+  if (/^Do:/.test(t)) return 'do';
+  if (/^See:/.test(t)) return 'see';
+  return 'own';
+}
+
+export const blocksWork = (task) => itemKind(task) === 'do' && task.state === 'flagged';
+
+// The words without the "Do: " or "See: " in front: the page already says it.
+export function plainText(task) {
+  return String((task && task.text) || '').replace(/^(Do|See):\s*/, '');
+}
+
+// The organization's steps for one founder (or all, with no owner), blocking first.
+export function orgSteps(state, filters = ALL_VISIBLE, owner = null) {
+  const steps = state.tasks.filter((t) => itemKind(t) === 'do' && filters[t.state] && ownedBy(t, owner));
+  return [...steps.filter(blocksWork), ...steps.filter((t) => !blocksWork(t))];
+}
+
+// The founder's own tasks by topic: the board as it was, less the organization's items.
+export function ownGroups(state, filters = ALL_VISIBLE, owner = null) {
+  return grouped(state, filters, owner)
+    .map((g) => ({ ...g, tasks: g.tasks.filter((t) => itemKind(t) === 'own') }))
+    .filter((g) => g.tasks.length > 0);
+}
