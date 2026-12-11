@@ -49,7 +49,7 @@ def open_desk(pages, gh, person):
 
 
 def titles(pg, sel):
-    return pg.eval_on_selector_all(sel, "els => els.map(e => e.querySelector('h3').textContent)")
+    return pg.eval_on_selector_all(sel, "els => els.map(e => e.querySelector('h3 .desk-title').textContent)")
 
 
 def test_desk_sorts_by_what_blocks_and_hides_the_lists(pages):
@@ -246,3 +246,22 @@ def test_each_device_records_the_build_it_runs_once(pages):
     assert len(gh.state("builds.json")["builds"]["gur"]) == 2
     # It stays out of desk-state.json, which answers and the wake use.
     assert "builds" not in json.loads(gh.files.get("desk-state.json", ["{}"])[0] or "{}")
+
+
+def test_each_decision_and_update_shows_its_date_and_time_in_israel_time(pages):
+    # Gal, 11 Dec: the time and date on each Decide and Update title. The phone's
+    # own zone is UTC here; the card shows Israel time (UTC+2 in December).
+    desk = json.loads(json.dumps(DESK))
+    desk["decisions"][1]["at"] = "2026-12-11T15:05:00Z"
+    desk["updates"].append({"id": "u4", "at": "2026-12-11T21:30:00+00:00", "weight": 2, "by": "Claude", "title": "Late one"})
+    gh = FakeGitHub(text=json.dumps({"version": 1, "topics": [], "people": [], "nextNum": 1, "tasks": []}),
+                    files={"desk.json": json.dumps(desk)})
+    pg = open_desk(pages, gh, "gur")
+    card = pg.locator('.desk-card[data-id="both"] h3')
+    assert card.locator("time").text_content() == "Fri 11 Dec, 17:05"
+    assert card.locator(".desk-title").text_content() == "React to the mockups"
+    # A card with no time shows only its title.
+    assert pg.locator('.desk-card[data-id="pause"] h3 time').count() == 0
+    pg.click("#list-updates")
+    assert pg.locator('.desk-up[data-id="u4"] h3 time').text_content() == "Fri 11 Dec, 23:30"
+    assert pg.locator('.desk-up[data-id="u4"] h3 time').get_attribute("datetime") == "2026-12-11T21:30:00+00:00"

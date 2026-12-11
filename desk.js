@@ -598,6 +598,21 @@ function boot() {
     return out;
   }
 
+  // Every Decide and Update card shows its date and time in its title, in
+  // Israel time whatever the phone's zone (Gal, 11 Dec).
+  const when = (iso) => {
+    const t = new Date(iso);
+    if (!iso || Number.isNaN(t.getTime())) return '';
+    const o = { timeZone: 'Asia/Jerusalem' };
+    const day = t.toLocaleDateString('en-GB', { ...o, weekday: 'short', day: 'numeric', month: 'short' });
+    const time = t.toLocaleTimeString('en-GB', { ...o, hour: '2-digit', minute: '2-digit', hour12: false });
+    return `${day}, ${time}`;
+  };
+  const titled = (text, iso) => {
+    const w = when(iso);
+    return h('h3', { dir: 'auto' }, [w ? h('time', { class: 'desk-when', dir: 'ltr', datetime: iso, text: w }) : null, h('span', { class: 'desk-title', text })]);
+  };
+
   const hm = (iso) => {
     const t = new Date(iso);
     return Number.isNaN(t.getTime()) ? '' : t.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -623,7 +638,7 @@ function boot() {
     ].filter(Boolean);
     const kids = [
       chips.length ? h('div', { class: 'desk-chips' }, chips) : null,
-      h('h3', { dir: 'auto', text: d.title || d.id }),
+      titled(d.title || d.id, d.at),
     ];
     const cls = (extra) => `desk-card w${d.weight || 3} ${extra || ''}`;
 
@@ -703,7 +718,7 @@ function boot() {
       kids.push(band('Results of your asks', 2, ''), cards(b.results.map((t) => {
         const url = (/https:\/\/[^\s<>"')\]]+/.exec(t.note || '') || [''])[0].replace(/[.,;:!?]+$/, '');
         return h('article', { class: 'desk-up w2 result', 'data-task': t.id }, [
-          h('h3', { dir: 'auto', text: plainText(t) }),
+          titled(plainText(t), t.created),
           url && h('a', { class: 'desk-open', href: url, target: '_blank', rel: 'noopener noreferrer', text: 'Open the result' }),
           t.note && h('details', { class: 'desk-more' }, [h('summary', { text: 'More' }), h('p', { class: 'desk-text', dir: 'auto' }, linked(t.note))]),
           who && h('button', { type: 'button', class: 'desk-mark', text: 'Seen', onclick: () => { if (window.__tasks) window.__tasks.completeTask(t); render(); } }),
@@ -729,7 +744,7 @@ function boot() {
     for (const x of rest.filter((y) => !old.includes(y))) {
       const t = new Date(x.at);
       const ok = !Number.isNaN(t.getTime());
-      const day = ok ? t.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : '';
+      const day = ok ? t.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' }) : '';
       if (day !== lastDay) {
         lastDay = day;
         group = h('div', { class: 'desk-cards' });
@@ -748,15 +763,12 @@ function boot() {
   function upCard(x, u, who, markRead) {
     const w = x.weight || 3;
     const isRead = !!u.read[x.id];
-    const t = new Date(x.at);
-    const ok = !Number.isNaN(t.getTime());
     return h('article', { class: `desk-up w${w}${isRead ? ' read' : ''}${x.alarm ? ' alarm' : ''}`, 'data-id': x.id }, [
       h('div', { class: 'desk-meta' }, [
         h('span', { class: 'kind', text: x.alarm ? 'Alarm' : WU[w] }),
-        ok && h('span', { text: t.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }) }),
         x.by && h('span', { text: x.by }),
       ]),
-      h('h3', { dir: 'auto', text: x.title || '' }),
+      titled(x.title || '', x.at),
       x.body && h('p', { class: 'desk-text', dir: 'auto' }, linked(x.body)),
       x.where && h('p', { class: 'muted' }, linked(`Where: ${x.where}`)),
       who && h('button', { type: 'button', class: 'desk-mark', text: isRead ? 'Mark unread' : 'Mark read', onclick: () => markRead([x.id], !isRead) }),

@@ -51,6 +51,7 @@ body[data-desk] { padding-bottom: calc(40px + var(--safe-b)); }
 .desk-card.w2 { border-inline-start-color: var(--wait); }
 .desk-up.w2 { border-inline-start-color: var(--accent); }
 .desk-card h3, .desk-up h3 { margin: 0; font-size: 18px; line-height: 1.25; font-weight: 650; }
+.desk-when { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .desk-card.w3 h3, .desk-card.small h3 { font-size: 15.5px; }
 .desk-card p, .desk-up p { margin: 0; }
 
