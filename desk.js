@@ -760,6 +760,52 @@ function boot() {
     return h('div', { class: 'desk-body' }, kids);
   }
 
+  // An update's body, made to skim (Gal's ding d-261211-06, 11 Dec: "a huge chunk of
+  // text that is very difficult for me to understand things from"). Its first line,
+  // or first sentence, is the lead and always shows. Lines that start with "- " are
+  // points, and up to four of them show under it. The rest folds behind "More", so
+  // nothing is lost. A short body (40 words or fewer) shows whole, as before.
+  const LEAD_POINTS = 4;
+  const SHORT_WORDS = 40;
+  function bodyBlocks(lines) {
+    const out = [];
+    let list = null;
+    for (const l of lines) {
+      if (/^[-•]\s+/.test(l)) {
+        if (!list) { list = h('ul', { class: 'desk-points', dir: 'auto' }, []); out.push(list); }
+        list.append(h('li', {}, linked(l.replace(/^[-•]\s+/, ''))));
+      } else {
+        list = null;
+        out.push(h('p', { class: 'desk-text', dir: 'auto' }, linked(l)));
+      }
+    }
+    return out;
+  }
+  function bodyView(text) {
+    const all = String(text).split('\n').map((l) => l.trim()).filter(Boolean);
+    if (String(text).trim().split(/\s+/).length <= SHORT_WORDS || !all.length) {
+      return h('div', { class: 'desk-body-text' }, bodyBlocks(all));
+    }
+    const point = (l) => /^[-•]\s+/.test(l);
+    let lead = all[0];
+    let rest = all.slice(1);
+    let tail = [];
+    if (all.length === 1) {  // one paragraph: its first sentence leads, the rest folds
+      const m = lead.match(/^(.+?[.?!])\s+(\S[\s\S]*)$/);
+      if (m) { lead = m[1]; tail = [m[2]]; }
+    }
+    const shown = [lead];
+    let n = point(lead) ? 1 : 0;
+    let i = 0;
+    while (i < rest.length && n < LEAD_POINTS && point(rest[i])) { shown.push(rest[i++]); n++; }
+    const hidden = [...tail, ...rest.slice(i)];
+    const kids = bodyBlocks(shown);
+    if (hidden.length) {
+      kids.push(h('details', { class: 'desk-more' }, [h('summary', { text: 'More' }), ...bodyBlocks(hidden)]));
+    }
+    return h('div', { class: 'desk-body-text' }, kids);
+  }
+
   function upCard(x, u, who, markRead) {
     const w = x.weight || 3;
     const isRead = !!u.read[x.id];
@@ -769,7 +815,7 @@ function boot() {
         x.by && h('span', { text: x.by }),
       ]),
       titled(x.title || '', x.at),
-      x.body && h('p', { class: 'desk-text', dir: 'auto' }, linked(x.body)),
+      x.body && bodyView(x.body),
       x.where && h('p', { class: 'muted' }, linked(`Where: ${x.where}`)),
       who && h('button', { type: 'button', class: 'desk-mark', text: isRead ? 'Mark unread' : 'Mark read', onclick: () => markRead([x.id], !isRead) }),
     ]);

@@ -265,3 +265,30 @@ def test_each_decision_and_update_shows_its_date_and_time_in_israel_time(pages):
     pg.click("#list-updates")
     assert pg.locator('.desk-up[data-id="u4"] h3 time').text_content() == "Fri 11 Dec, 23:30"
     assert pg.locator('.desk-up[data-id="u4"] h3 time').get_attribute("datetime") == "2026-12-11T21:30:00+00:00"
+
+
+def test_a_long_update_shows_its_lead_and_points_and_folds_the_rest(pages):
+    # Gal's ding d-261211-06, 11 Dec: a huge block of text under each update. The
+    # lead and up to four points show; the rest folds behind "More", nothing lost.
+    desk = json.loads(json.dumps(DESK))
+    long_prose = "The page is ready and nothing is asked of you. " + " ".join(["More detail here."] * 30)
+    pointed = ("Three ways to search are compared, and nothing is asked of you now.\n"
+               "- Your way: one market first, then five to ten talks.\n- The plan's way: narrow eleven markets to one by 31 Jan.\n"
+               "- The chain of talks: no set point where you pick.\n" + " ".join(["The case against each is behind More."] * 10))
+    desk["updates"] += [{"id": "lp", "at": "2026-12-11T10:00:00Z", "weight": 2, "by": "Claude", "title": "Long prose", "body": long_prose},
+                        {"id": "pt", "at": "2026-12-11T10:01:00Z", "weight": 2, "by": "Claude", "title": "Pointed", "body": pointed}]
+    gh = FakeGitHub(text=json.dumps({"version": 1, "topics": [], "people": [], "nextNum": 1, "tasks": []}),
+                    files={"desk.json": json.dumps(desk)})
+    pg = open_desk(pages, gh, "gal")
+    pg.click("#list-updates")
+    lp = pg.locator('[data-id="lp"]')
+    assert lp.locator(".desk-body-text > p.desk-text").first.text_content() == "The page is ready and nothing is asked of you."
+    assert lp.locator("details.desk-more").count() == 1
+    assert not lp.locator("details.desk-more p").first.is_visible()
+    lp.locator("details.desk-more summary").click()
+    assert lp.locator("details.desk-more p").first.is_visible()
+    pt = pg.locator('[data-id="pt"]')
+    assert pt.locator(".desk-body-text > ul.desk-points li").count() == 3
+    assert pt.locator("details.desk-more").count() == 1
+    # A short body shows whole, with no fold.
+    assert pg.locator('[data-id="u1"] details.desk-more').count() == 0
