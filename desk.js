@@ -281,6 +281,8 @@ function boot() {
     status = makeSync(STATUS_PATH, STATUS_CODEC, { mirror: 'desk.status.mirror', queue: 'desk.status.queue' }, 'desk.status.local');
     if (pending) state.pending = pending;
     for (const s of [desk, state, status]) s.addEventListener('state', render);
+    desk.addEventListener('state', () => { if (desk.loaded) heard.desk = Date.now(); });
+    state.addEventListener('state', () => { if (state.loaded) heard.state = Date.now(); });
     builds = makeSync(BUILDS_PATH, BUILDS_CODEC, { mirror: 'desk.builds.mirror', queue: 'desk.builds.queue' }, 'desk.builds.local');
     builds.addEventListener('state', noteBuild);
     builds.start().then(noteBuild);
@@ -447,12 +449,24 @@ function boot() {
     b.dataset.hot = String(!!hot);
   }
 
-  // Close the notifications this copy shows are settled. Only on copies really
-  // fetched from GitHub, never on a mirror kept from before.
+  // Close the notifications this copy shows are settled. Only once the desk,
+  // the answers and the board have each been fetched again since the app last
+  // came back to the screen: a home-screen app is resumed, not reloaded, and a
+  // copy from before could take a new notification for a settled one.
+  let backAt = Date.now();
+  const heard = { desk: 0, state: 0, board: 0 };
+  let boardSync = null;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) backAt = Date.now(); });
   function tidyShade(who) {
     const sw = navigator.serviceWorker;
     const tasks = window.__tasks && window.__tasks.sync;
+    if (tasks && tasks !== boardSync) {
+      boardSync = tasks;
+      tasks.addEventListener('state', () => { if (tasks.loaded) heard.board = Date.now(); });
+      if (tasks.loaded) heard.board = Date.now();
+    }
     if (!who || !sw || !desk.loaded || !state.loaded || !tasks || !tasks.loaded) return;
+    if (Math.min(heard.desk, heard.state, heard.board) < backAt) return;
     sw.getRegistration().then((reg) => (reg ? reg.getNotifications() : [])).then((notes) => {
       const stale = new Set(staleTags(notes, desk.state, state.state, board(), who, Date.now()));
       notes.forEach((n) => { if (stale.has(String(n.tag || ''))) n.close(); });
