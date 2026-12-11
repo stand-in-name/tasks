@@ -163,6 +163,46 @@ export function sortUpdates(desk, state, who) {
   return { all, unread: all.filter((u) => !read[u.id]), read };
 }
 
+// --- the phone's shade ---------------------------------------------------------
+// A notification stays in the phone's shade until something closes it. The app
+// closes each one whose item it no longer shows as needing this founder: a
+// decision answered, closed or gone, an update read or gone, a step done or set
+// waiting (Gur, 11 Dec 2026: four answered decisions stayed for hours). The
+// clerk does the same by a quiet message while the app is shut. Tags are the
+// clerk's: d:<id>, u:<id>, t:<id>, and desk-many for "N things need you". An
+// item missing from this copy is closed only once its notification is older
+// than GRACE_MS, so a notification that came before the copy caught up stays.
+const GRACE_MS = 10 * 60000;
+
+export function staleTags(notes, desk, state, board, who, now) {
+  if (!who) return [];
+  const forMe = (x) => !x.for || x.for === 'both' || x.for === who;
+  const answers = bag(bag(state.answers)[who]);
+  const read = bag(bag(state.read)[who]);
+  const dec = new Map(desk.decisions.map((d) => [d.id, d]));
+  const upd = new Map(desk.updates.map((u) => [u.id, u]));
+  const tasks = new Map(((board && board.tasks) || []).filter((t) => t && t.id).map((t) => [t.id, t]));
+  const liveD = (d) => d.status !== 'closed' && d.ready !== false && d.kind !== 'do' && forMe(d) && !answers[d.id];
+  const liveU = (u) => forMe(u) && !read[u.id] && (u.alarm || (u.weight || 3) === 1);
+  const liveT = (t) => itemKind(t) === 'do' && t.state !== 'waiting' && (!t.owner || t.owner === 'both' || t.owner === who);
+  const anyLive = desk.decisions.some(liveD) || desk.updates.some(liveU) || [...tasks.values()].some(liveT);
+  const out = [];
+  for (const n of notes) {
+    const tag = String(n.tag || '');
+    const old = !(now - (+n.timestamp || now) < GRACE_MS);
+    const m = /^([dut]):(.+)$/.exec(tag);
+    let stale = false;
+    if (tag === 'desk-many') stale = !anyLive;
+    else if (m) {
+      const [, k, id] = m;
+      const item = (k === 'd' ? dec : k === 'u' ? upd : tasks).get(id);
+      stale = item ? !(k === 'd' ? liveD : k === 'u' ? liveU : liveT)(item) : old;
+    }
+    if (stale) out.push(tag);
+  }
+  return out;
+}
+
 // --- wiring ------------------------------------------------------------------
 
 if (typeof document !== 'undefined' && document.getElementById('dlist')) boot();
@@ -407,9 +447,22 @@ function boot() {
     b.dataset.hot = String(!!hot);
   }
 
+  // Close the notifications this copy shows are settled. Only on copies really
+  // fetched from GitHub, never on a mirror kept from before.
+  function tidyShade(who) {
+    const sw = navigator.serviceWorker;
+    const tasks = window.__tasks && window.__tasks.sync;
+    if (!who || !sw || !desk.loaded || !state.loaded || !tasks || !tasks.loaded) return;
+    sw.getRegistration().then((reg) => (reg ? reg.getNotifications() : [])).then((notes) => {
+      const stale = new Set(staleTags(notes, desk.state, state.state, board(), who, Date.now()));
+      notes.forEach((n) => { if (stale.has(String(n.tag || ''))) n.close(); });
+    }).catch(() => {});
+  }
+
   function render() {
     const who = me();
     const c = counts(who);
+    tidyShade(who);
     badge('desk-n', c.d.waiting.length, c.hot > 0);
     badge('up-n', c.unread, c.alarms > 0);
     const dm = dashModel(status.state, { now: Date.now(), who, others: others(who) });

@@ -1,7 +1,7 @@
 // App-shell cache. Bump CACHE (and BUILD in version.js) whenever the shell
 // changes — the old cache is dropped on activate, so the phone can't get
 // stuck on a stale build.
-const CACHE = 'tasks-v15';
+const CACHE = 'tasks-v16';
 // Not an app-shell cache: kept across builds, read by desk.js.
 const PUSH_LOG = 'push-log';
 const PUSH_LOG_KEY = './__push-log';
@@ -70,8 +70,12 @@ self.addEventListener('fetch', (e) => {
 });
 
 // --- notifications -------------------------------------------------------------
-// The data repo's clerk sends { title, body, tab, tag }. Every message is shown:
-// a phone stops delivering to an app that receives one and shows nothing.
+// The data repo's clerk sends { title, body, tab, tag }, which is shown, or
+// { withdraw: [tag, ...] } once what those notifications told of is settled
+// (answered, closed, read, done), which closes them and shows nothing (Gur,
+// 11 Dec 2026: four answered decisions stayed in his shade for hours). The
+// clerk sends a withdraw only to browsers that allow a message that shows
+// nothing now and then (not Apple's); the app also closes them when opened.
 
 self.addEventListener('push', (e) => {
   let d = {};
@@ -79,6 +83,13 @@ self.addEventListener('push', (e) => {
     d = e.data ? e.data.json() : {};
   } catch {
     d = { body: e.data ? e.data.text() : '' };
+  }
+  if (Array.isArray(d.withdraw)) {
+    const tags = new Set(d.withdraw.map(String));
+    e.waitUntil(self.registration.getNotifications()
+      .then((list) => list.forEach((n) => { if (tags.has(n.tag)) n.close(); }))
+      .catch(() => {}));
+    return;
   }
   const tab = ['updates', 'tasks'].includes(d.tab) ? d.tab : 'decisions';
   // Every push that reaches this phone is logged here, shown or not, so the
