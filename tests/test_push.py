@@ -297,3 +297,62 @@ def test_the_service_worker_shows_every_message_and_opens_the_desk(tmp_path):
         ("push-log", "./__push-log", "", True), ("push-log", "./__push-log", "", True)]
     assert r["opened"] == ["./?desk=updates"]
     assert r["posted"] == [{"desk": "decisions"}, "focused"]
+
+
+# --- the phone's shade (Gur, 11 Dec 2026: four answered decisions stayed) -------
+
+SHADE = """
+(() => {
+  window.__closed = [];
+  const old = Date.now() - 3600e3;
+  const note = (tag, timestamp) => ({ tag, timestamp, close() { window.__closed.push(tag); } });
+  window.__notes = [note('d:web', old), note('d:gone', old), note('d:new', Date.now()), note('u:u1', old), note('desk-hello', old)];
+  const sw = navigator.serviceWorker;
+  if (sw) sw.getRegistration = async () => ({ getNotifications: async () => window.__notes.filter((n) => !window.__closed.includes(n.tag)) });
+})()
+"""
+
+
+def test_the_app_closes_notifications_of_what_is_settled(pages):
+    gh = fake()
+    pg = open_desk(pages, gh, "gur", stub=STUB + ";" + SHADE)
+    if not pg.evaluate("() => !!navigator.serviceWorker"):
+        return  # an engine without service workers has no shade to tidy
+    # A decision gone from the desk long ago is closed; one that came a moment
+    # ago and the copy hasn't caught up with stays; an open one stays.
+    pg.wait_for_function("() => window.__closed.includes('d:gone')")
+    assert sorted(pg.evaluate("() => window.__closed")) == ["d:gone"]
+    # Answering closes its notification at once.
+    pg.click("#dlist .desk-card .desk-opt >> nth=0")
+    pg.wait_for_function("() => window.__closed.includes('d:web')")
+    # Reading the update closes its notification; the test note is never touched.
+    pg.click("#list-updates")
+    pg.click("#dlist .desk-up .desk-mark >> nth=0")
+    pg.wait_for_function("() => window.__closed.includes('u:u1')")
+    assert "desk-hello" not in pg.evaluate("() => window.__closed")
+    assert "d:new" not in pg.evaluate("() => window.__closed")
+
+
+def test_stale_tags_follow_what_the_app_shows(page):
+    r = page.evaluate("""async () => {
+      const { staleTags } = await import('/desk.js');
+      const now = Date.now(), old = now - 3600e3;
+      const desk = { decisions: [
+        { id: 'open', weight: 1, for: 'both', title: 'x' },
+        { id: 'closed', status: 'closed', for: 'both', title: 'x' },
+        { id: 'galonly', for: 'gal', title: 'x' },
+        { id: 'notready', ready: false, title: 'x' },
+      ], updates: [{ id: 'u', weight: 1, at: 'x' }, { id: 'small', weight: 3, at: 'x' }] };
+      const state = { answers: { gal: { open: {} } }, read: {} };
+      const board = { tasks: [{ id: 't1', text: 'Do: a', state: 'flagged' }, { id: 't2', text: 'Do: b', state: 'waiting' }, { id: 't3', text: 'Do: c', owner: 'gal' }] };
+      const n = (tag, t = old) => ({ tag, timestamp: t });
+      const tags = ['d:open', 'd:closed', 'd:galonly', 'd:notready', 'd:missing', 'u:u', 'u:small', 't:t1', 't:t2', 't:t3', 'desk-many', 'desk-hello'].map((t) => n(t));
+      return {
+        gur: staleTags([...tags, n('d:fresh', now)], desk, state, board, 'gur', now),
+        nobody: staleTags(tags, desk, state, board, '', now),
+        empty: staleTags([n('desk-many')], { decisions: [], updates: [] }, {}, { tasks: [] }, 'gur', now),
+      };
+    }""")
+    assert r["gur"] == ["d:closed", "d:galonly", "d:notready", "d:missing", "u:small", "t:t2", "t:t3"]
+    assert r["nobody"] == []
+    assert r["empty"] == ["desk-many"]
