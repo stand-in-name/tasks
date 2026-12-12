@@ -356,3 +356,21 @@ def test_stale_tags_follow_what_the_app_shows(page):
     assert r["gur"] == ["d:closed", "d:galonly", "d:notready", "d:missing", "u:small", "t:t2", "t:t3"]
     assert r["nobody"] == []
     assert r["empty"] == ["desk-many"]
+
+
+def test_updates_for_the_other_founder_are_not_shown(page):
+    # Gal's ding d-261212-01: he read Gur's copy of a result ("you and Gal choose").
+    r = page.evaluate("""async () => {
+      const { sortUpdates } = await import('/desk.js');
+      const desk = { decisions: [], updates: [
+        { id: 'gur', for: 'gur', at: '2026-12-11T10:27' },
+        { id: 'gal', for: 'gal', at: '2026-12-11T10:26' },
+        { id: 'both', for: 'both', at: '2026-12-11T10:25' },
+        { id: 'any', at: '2026-12-11T10:24' },
+      ] };
+      const ids = (w) => sortUpdates(desk, { read: {} }, w).all.map((u) => u.id);
+      return { gal: ids('gal'), gur: ids('gur'), nobody: ids('') };
+    }""")
+    assert r["gal"] == ["gal", "both", "any"]
+    assert r["gur"] == ["gur", "both", "any"]
+    assert r["nobody"] == ["gur", "gal", "both", "any"]

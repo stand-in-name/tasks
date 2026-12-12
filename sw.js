@@ -1,7 +1,7 @@
 // App-shell cache. Bump CACHE (and BUILD in version.js) whenever the shell
 // changes — the old cache is dropped on activate, so the phone can't get
 // stuck on a stale build.
-const CACHE = 'tasks-v17';
+const CACHE = 'tasks-v18';
 // Not an app-shell cache: kept across builds, read by desk.js.
 const PUSH_LOG = 'push-log';
 const PUSH_LOG_KEY = './__push-log';

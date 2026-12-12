@@ -157,9 +157,12 @@ export function sortDecisions(desk, state, who, editing = {}) {
   };
 }
 
+// An update for one founder is shown only to him; one for both, or for nobody
+// named, to both (Gal's ding d-261212-01: he read Gur's copy, "you and Gal choose").
 export function sortUpdates(desk, state, who) {
   const read = bag(bag(state.read)[who]);
-  const all = desk.updates.slice().sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const forMe = (u) => !u.for || u.for === 'both' || !who || u.for === who;
+  const all = desk.updates.filter(forMe).sort((a, b) => String(b.at).localeCompare(String(a.at)));
   return { all, unread: all.filter((u) => !read[u.id]), read };
 }
 
