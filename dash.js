@@ -14,7 +14,7 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 export const STATUS_PATH = 'status.json';
 
 export const STATUS_CODEC = {
-  emptyState: () => ({ copied: null, plain: { bets: {}, goals: {} }, status: null }),
+  emptyState: () => ({ copied: null, pass: null, plain: { bets: {}, goals: {}, alarm: null }, status: null }),
   deserialize(text) {
     try {
       const raw = JSON.parse(text);
@@ -22,7 +22,8 @@ export const STATUS_CODEC = {
       const plain = bag(raw.plain);
       return {
         copied: raw.copied && typeof raw.copied === 'object' ? raw.copied : null,
-        plain: { bets: bag(plain.bets), goals: bag(plain.goals) },
+        pass: raw.pass && typeof raw.pass === 'object' && !Array.isArray(raw.pass) ? raw.pass : null,
+        plain: { bets: bag(plain.bets), goals: bag(plain.goals), alarm: plain.alarm && typeof plain.alarm === 'object' ? plain.alarm : null },
         status: raw.status && typeof raw.status === 'object' && !Array.isArray(raw.status) ? raw.status : null,
       };
     } catch {
@@ -45,8 +46,14 @@ const IL = 'Asia/Jerusalem';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
-const STALE_H = 2; // a pass runs at least every hour; two hours with no news is a fault
+// Two drivers each start a pass at least once an hour, so a status over 75 minutes old means no pass finished
+// in two turns (Gal's ding d-261212-11: the card stayed green an hour while every pass froze).
+const STALE_MIN = 75;
+const STUCK_MIN = 15; // a pass holds its turn at most this long (the router's LOCK_HOLD_MIN)
+const LATE_MIN = 45; // a pass is due about every half hour: past this with none running, the card is amber
+const OLD_MIN = 20; // past this, "Doing now" says what time it describes
 const SLOW_H = 2; // a run still going after this long
+const MIN = 60e3;
 
 let ilFormat = null;
 function ilParts(ms) {
@@ -117,6 +124,19 @@ const ROLES = {
   dreaming: ['The night review', 'looking back over the day for faults nobody filed'],
 };
 
+// The pass: the router marks each one's start and end in the copy (status.json `pass`). A pass started and not
+// ended is running, or, past STUCK_MIN, froze. Pure, for the tests.
+export function passOf(file, now) {
+  const p = bag(file.pass);
+  const start = israelMs(p.started);
+  if (Number.isNaN(start)) return { state: 'unknown' };
+  const end = israelMs(p.ended);
+  if (Number.isNaN(end) || end < start) {
+    return { state: now - start >= STUCK_MIN * MIN ? 'stuck' : 'running', started: p.started };
+  }
+  return { state: p.finished === false ? 'stopped' : 'finished', started: p.started, ended: p.ended };
+}
+
 function health(file, now) {
   const st = bag(file.status);
   const fresh = bag(st.fresh);
@@ -126,42 +146,64 @@ function health(file, now) {
   const ready = arr(hl.ready_waiting);
   const refused = arr(hl.refused_rows);
   const built = israelMs(fresh.built_at);
+  const ps = passOf(file, now);
   const facts = [];
   const out = (level, word, line) => ({ level, word, line, facts });
 
   if (!file.status) {
     return out('grey', 'No status yet',
-      'The organization’s status hasn’t reached the app. It arrives with the organization’s next pass.');
+      'The organization’s status hasn’t reached the app. It comes with the next check the organization finishes.');
   }
-  if (fresh.built_at) facts.push(['Status written', when(fresh.built_at, now)]);
-  if (hl.last_start) facts.push(['Last run started', when(hl.last_start, now)]);
-  facts.push(['Going now', live.length ? many(live.length, 'run') : 'nothing']);
+  if (ps.state === 'running') facts.push(['Checking now', `since ${when(ps.started, now)}`]);
+  if (fresh.built_at) facts.push(['Last updated', when(fresh.built_at, now)]);
+  if (hl.last_start) facts.push(['Last work started', when(hl.last_start, now)]);
+  const asOf = !Number.isNaN(built) && now - built >= OLD_MIN * MIN ? ` (as of ${when(fresh.built_at, now)})` : '';
+  facts.push([`Running${asOf}`, live.length ? many(live.length, 'piece') + ' of work' : 'nothing']);
   facts.push(['Ready and waiting', ready.length ? many(ready.length, 'goal') : 'nothing']);
   if (refused.length) {
-    facts.push(['Work lists refused', `${refused.length}: ${refused.map((r) => bag(r).why || 'no reason kept').join('; ')}`]);
+    facts.push(['Work lists refused', `${refused.length}. ${refused.map((r) => cap(bag(r).why || 'no reason kept')).join('. ')}`]);
   }
-  if (state.alarm) {
+  const pa = bag(bag(file.plain).alarm);
+  if (pa.title) {
+    facts.push(['Last alarm', `${when(pa.at, now)}. ${pa.title}.`]);
+  } else if (state.alarm) {
     const parts = String(state.alarm).split(' | ');
-    facts.push(['Last alarm', parts.length >= 3 ? `${when(parts[0], now)}: ${parts.slice(2).join(' | ')}` : String(state.alarm)]);
+    facts.push(['Last alarm', parts.length >= 3 ? when(parts[0], now) : 'one, with no time kept']);
   }
-  if (fresh.next_pass) facts.push(['Next hourly check, at the latest', when(fresh.next_pass, now)]);
+  if (fresh.next_pass) facts.push(['Next check by', when(fresh.next_pass, now)]);
   const by = bag(file.copied).by;
-  if (by && by !== 'the pass') facts.push(['Copied here by', `${by}, not by the pass`]);
+  if (by && by !== 'the pass') facts.push(['Copied here by', `${by}, not by the organization`]);
 
   const running = String(state.running || '');
   if (running.startsWith('stopped')) {
     const m = /^stopped by (\S+) at (\S+)/.exec(running);
     return out('red', 'Stopped', m
-      ? `Stopped by ${nameOf(m[1])}, ${when(m[2], now)}. Nothing new starts until a founder says go on.`
+      ? `Stopped by ${nameOf(m[1])} at ${when(m[2], now)}. Nothing new starts until a founder says go on.`
       : 'Stopped. Nothing new starts until a founder says go on.');
   }
-  if (Number.isNaN(built) || now - built >= STALE_H * HOUR) {
+  if (ps.state === 'stuck') {
+    return out('red', 'Stuck', `A check of the organization started at ${when(ps.started, now)} and never finished. ` +
+      `Nothing new starts until one does. The last finished check was at ${when(fresh.built_at, now) || 'a time not kept'}.`);
+  }
+  if (ps.state === 'running' && !Number.isNaN(built) && now - built >= STALE_MIN * MIN) {
+    return out('amber', 'Catching up', `A check started at ${when(ps.started, now)}. None had finished since ${when(fresh.built_at, now)}.`);
+  }
+  if (Number.isNaN(built) || now - built >= STALE_MIN * MIN) {
     return out('red', 'No news', Number.isNaN(built)
       ? 'The status carries no time, so there is no telling how old it is.'
-      : `No status has arrived since ${when(fresh.built_at, now)}. Either nothing has woken the organization since, or its copy to the app failed.`);
+      : `No check has finished since ${when(fresh.built_at, now)}. ` + (ps.state === 'stopped' || ps.state === 'running'
+        ? 'Checks are starting but not finishing.'
+        : 'Nothing seems to be starting them, so the scheduled driver may have stopped.'));
   }
   if (fresh.by && fresh.by !== 'safe-app') {
     return out('red', 'Not from the safe', `This status was written by “${fresh.by}”, not by the organization’s own code. Don’t rely on it.`);
+  }
+  if (ps.state === 'stopped') {
+    return out('amber', 'Check failed', `The last check, at ${when(ps.started, now)}, stopped before it finished. ` +
+      `What follows is from ${when(fresh.built_at, now)}.`);
+  }
+  if (ps.state !== 'running' && now - built >= LATE_MIN * MIN) {
+    return out('amber', 'Late', `No check has finished since ${when(fresh.built_at, now)}, and one is due about every half hour.`);
   }
   if (hl.stalled) {
     return out('red', 'Stalled',
@@ -169,17 +211,22 @@ function health(file, now) {
   }
   const oldest = Math.min(...live.map((r) => israelMs(bag(r).since)).filter((t) => !Number.isNaN(t)));
   if (live.length && now - oldest >= SLOW_H * HOUR) {
-    return out('amber', 'Slow', `A run has been going for ${span((now - oldest) / 60000)}. A run normally ends well within two hours.`);
+    return out('amber', 'Slow', `One piece of work has been running for ${span((now - oldest) / 60000)}. Work normally ends well within two hours.`);
   }
   if ((+hl.idle_passes || 0) >= 1 && ready.length) {
     return out('amber', 'Slow', `The last check started nothing, though ${many(ready.length, 'goal is', 'goals are')} ready.`);
   }
+  if (ps.state === 'running') {
+    return out('green', 'Working', `The organization is checking its work now, since ${when(ps.started, now)}.` +
+      (live.length ? ` ${live.length === 1 ? 'One piece of work was' : `${live.length} pieces of work were`} running at ${when(fresh.built_at, now)}.` : ''));
+  }
   if (live.length) {
     const newest = live.map((r) => String(bag(r).since || '')).sort().pop();
-    return out('green', 'Working', `${live.length === 1 ? '1 run going' : `${live.length} runs going side by side`}, the newest since ${when(newest, now)}.`);
+    return out('green', 'Working', `${live.length === 1 ? 'One piece of work is running' : `${live.length} pieces of work are running side by side`}, the newest since ${when(newest, now)}.`);
   }
-  return out('green', 'Working',
-    `Nothing is running right now. The last run started ${when(hl.last_start, now) || 'at a time not recorded'}; the next event starts the next.`);
+  return out('green', 'Working', hl.last_start
+    ? `Nothing is running right now. The last work started at ${when(hl.last_start, now)}.`
+    : 'Nothing is running right now.');
 }
 
 function stageOf(st, now) {
@@ -277,7 +324,7 @@ export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}
 
   const workings = [];
   const cc = bag(state.checker_catch);
-  if ('of' in cc) workings.push(['Checkers on planted faults', `caught ${+cc.caught || 0} of ${+cc.of || 0}; ${cc.counts ? 'counted' : 'too few to count yet'}`]);
+  if ('of' in cc) workings.push(['Checkers on planted faults', `caught ${+cc.caught || 0} of ${+cc.of || 0}, ${cc.counts ? 'counted' : 'too few to count yet'}`]);
   for (const [acct, w] of Object.entries(bag(state.week))) {
     if (w && w.room != null) workings.push([`Room left this week, on ${nameOf(acct)}’s account`, `${w.room}%`]);
   }
@@ -291,6 +338,7 @@ export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}
   return {
     none: !f.status,
     health: health(f, now),
+    asOf: (() => { const b = israelMs(bag(st.fresh).built_at); return !Number.isNaN(b) && now - b >= OLD_MIN * MIN ? when(bag(st.fresh).built_at, now) : ''; })(),
     loss: lossOf(st, now),
     stage: f.status ? stageOf(st, now) : null,
     bets: betsOf(st, plain, now),
@@ -351,6 +399,7 @@ export function renderDash(h, m) {
 
   // 3. What it is doing now, and next.
   const doing = [];
+  if (m.asOf) doing.push(h('p', { class: 'muted', text: `As of ${m.asOf}, the last check that finished.` }));
   if (m.live.length) {
     doing.push(h('ul', { class: 'dash-list', id: 'dash-live' }, m.live.map((r) => h('li', {}, [
       h('b', { text: r.role }), r.count > 1 ? h('span', { class: 'dash-times', text: ` × ${r.count}` }) : null,

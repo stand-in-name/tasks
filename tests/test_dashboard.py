@@ -29,6 +29,7 @@ def status_file():
             "bets": {"b-1": {"name": "Do bakers want a night oven?", "predicts": "By Friday, three of five bakers say yes."}},
             "goals": {"g-1": "find what a night shift costs a bakery", "g-2": "list the ovens sold today", "g-3": "ask two bakers",
                       "g-4": "read the trade press", "g-5": "price a prototype"},
+            "alarm": {"at": il(300), "title": "No work started since 10:00", "body": "Nothing has started."},
         },
         "status": {
             "fresh": {"built_at": il(5), "by": "safe-app", "next_pass": il(-55)},
@@ -98,11 +99,12 @@ def test_dashboard_says_how_it_stands_in_plain_words(pages):
     assert pg.get_attribute(".dash-health", "data-level") == "green"
     assert "dash-mark green" in pg.get_attribute("#dash-n", "class")
     health = pg.text_content(".dash-health summary")
-    assert "Working" in health and "4 runs going side by side" in health
+    assert "Working" in health and "4 pieces of work are running side by side" in health
     pg.click(".dash-health summary")
     facts = pg.text_content(".dash-health dl")
-    assert "Ready and waiting4 goals" in facts and "its kind is not a worker's" in facts and "no run started in 2 passes" in facts
-    assert "Next hourly check, at the latest" in facts
+    assert "Ready and waiting4 goals" in facts and "Its kind is not a worker's" in facts and "No work started since 10:00." in facts
+    assert "witness" not in facts and ";" not in facts and "UTC" not in facts
+    assert "Next check by" in facts
     # The loss: three scores against their targets, and the founders' own page behind them.
     pillars = texts(pg, "#dash-loss .dash-prow")
     assert pillars == ["The right thingShort of its target", "The right wayOn target", "Working smoothly with youNo score yet"]
@@ -154,7 +156,7 @@ def test_health_turns_red_or_amber_and_says_why(pages):
     def stale(s, _):
         s["fresh"]["built_at"] = il(150)
     lv, line, _ = level(stale)
-    assert lv == "red" and "No news" in line and "No status has arrived since" in line
+    assert lv == "red" and "No news" in line and "No check has finished since" in line
 
     def stopped(s, _):
         s["state"]["running"] = f"stopped by gal at {il(30)}"
@@ -169,7 +171,7 @@ def test_health_turns_red_or_amber_and_says_why(pages):
     def long_run(s, _):
         s["state"]["live"][0]["since"] = il(200)
     lv, line, _ = level(long_run)
-    assert lv == "amber" and "Slow" in line and "going for 3 h 2" in line
+    assert lv == "amber" and "Slow" in line and "running for 3 h 2" in line
 
     def idle(s, _):
         s["state"]["health"]["idle_passes"] = 1
@@ -182,7 +184,45 @@ def test_health_turns_red_or_amber_and_says_why(pages):
     lv, line, pg = level(by_hand)
     assert lv == "green"
     pg.click(".dash-health summary")
-    assert "a chat, not by the pass" in pg.text_content(".dash-health dl")
+    assert "a chat, not by the organization" in pg.text_content(".dash-health dl")
+
+
+def test_health_follows_the_pass_marks(pages):
+    """Gal's ding d-261212-11: the card stayed green an hour while every pass froze. The router marks each pass's
+    start and end in the copy; the card reads them, and a status past 45 minutes is late."""
+    def level(pass_mark, built_ago=5):
+        st = status_file()
+        st["status"]["fresh"]["built_at"] = il(built_ago)
+        if pass_mark is not None:
+            st["pass"] = pass_mark
+        pg = open_dashboard(pages, fake(st))
+        pg.click(".dash-health summary")
+        return pg.get_attribute(".dash-health", "data-level"), pg.text_content(".dash-health summary"), pg
+
+    lv, line, pg = level({"started": il(3), "ended": None, "finished": None}, built_ago=40)
+    assert lv == "green" and "checking its work now, since" in line
+    assert "Checking now" in pg.text_content(".dash-health dl")
+    assert "As of" in pg.text_content("#dash-doing")  # what runs is from the last finished check
+
+    lv, line, _ = level({"started": il(20), "ended": None, "finished": None}, built_ago=40)
+    assert lv == "red" and "Stuck" in line and "never finished" in line
+
+    lv, line, _ = level({"started": il(30), "ended": il(25), "finished": False}, built_ago=40)
+    assert lv == "amber" and "stopped before it finished" in line
+
+    lv, line, _ = level({"started": il(52), "ended": il(50), "finished": True}, built_ago=50)
+    assert lv == "amber" and "Late" in line and "due about every half hour" in line
+
+    lv, line, _ = level({"started": il(90), "ended": il(85), "finished": False}, built_ago=100)
+    assert lv == "red" and "No news" in line and "starting but not finishing" in line
+
+    lv, line, _ = level({"started": il(2), "ended": None, "finished": None}, built_ago=100)
+    assert lv == "amber" and "Catching up" in line
+
+    lv, line, pg = level({"started": il(6), "ended": il(5), "finished": True})
+    assert lv == "green" and "As of" not in pg.text_content("#dash-doing")
+    for bad in (";", "UTC", "drv-"):
+        assert bad not in pg.text_content(".dash-health")
 
 
 def test_dashboard_with_no_status_yet(pages):
