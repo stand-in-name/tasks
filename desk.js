@@ -245,6 +245,8 @@ function boot() {
     editing: {},
     drafts: {},
     folds: {},
+    opened: {}, // every fold's open or closed, by foldKey
+    drawn: null, // the tab now in the DOM
     deferred: false,
   };
 
@@ -500,7 +502,34 @@ function boot() {
     const body = view.tab === 'dashboard' ? renderDash(h, dm)
       : view.tab === 'updates' ? updatesView(c.u, c.b, who) : decisionsView(c.d, who, c.hot);
     const top = pushPanel(true);
+    // A rebuild (the poll, a sync) keeps what the founder opened or closed and
+    // where he was reading (Gal's ding, 12 Dec: "More" closed under him).
+    const same = view.drawn === view.tab;
+    if (same) keepFolds(box);
+    const y = window.scrollY;
     box.replaceChildren(...notices(), ...(top ? [top] : []), body, ...(top ? [] : [pushPanel(false)].filter(Boolean)));
+    view.drawn = view.tab;
+    restoreFolds(box);
+    if (same && window.scrollY !== y) window.scrollTo(window.scrollX, y);
+  }
+
+  // A fold is known by its card and its summary's words, so the same fold of
+  // the same card opens again after a rebuild, whatever moved around it.
+  function foldKey(d) {
+    const holder = d.closest('[data-id],[data-task]');
+    const s = d.querySelector(':scope > summary');
+    return [view.tab, d.id || '', holder ? (holder.getAttribute('data-id') || `task:${holder.getAttribute('data-task')}`) : '',
+      d.className, s ? s.textContent.trim() : ''].join('|');
+  }
+  function keepFolds(box) {
+    for (const d of box.querySelectorAll('details')) view.opened[foldKey(d)] = d.open;
+  }
+  function restoreFolds(box) {
+    for (const d of box.querySelectorAll('details')) {
+      const k = foldKey(d);
+      if (k in view.opened && d.open !== view.opened[k]) d.open = view.opened[k];
+      d.addEventListener('toggle', () => { view.opened[k] = d.open; });
+    }
   }
 
   function notices() {

@@ -292,3 +292,29 @@ def test_a_long_update_shows_its_lead_and_points_and_folds_the_rest(pages):
     assert pt.locator("details.desk-more").count() == 1
     # A short body shows whole, with no fold.
     assert pg.locator('[data-id="u1"] details.desk-more').count() == 0
+
+
+def test_an_open_more_stays_open_across_the_poll(pages):
+    # Gal's ding, 12 Dec: a minute after he opened "More" to read, the poll's
+    # rebuild closed it under him. Opened and closed folds, and where he was
+    # reading, outlast a rebuild.
+    desk = json.loads(json.dumps(DESK))
+    long_prose = "The page is ready and nothing is asked of you. " + " ".join(["More detail here."] * 30)
+    desk["updates"] += [{"id": "lp", "at": "2026-12-11T10:00:00Z", "weight": 2, "by": "Claude", "title": "Long prose", "body": long_prose}]
+    gh = FakeGitHub(text=json.dumps({"version": 1, "topics": [], "people": [], "nextNum": 1, "tasks": []}),
+                    files={"desk.json": json.dumps(desk)})
+    pg = open_desk(pages, gh, "gal")
+    pg.click("#list-updates")
+    pg.locator('[data-id="lp"] details.desk-more summary').click()
+    pg.evaluate("window.__desk.render()")
+    assert pg.locator('[data-id="lp"] details.desk-more p').first.is_visible()
+    # A fold opened by default and closed by him stays closed too.
+    pg.click("#list-decide")
+    fold = pg.locator('[data-id=both] details.desk-more')
+    fold.locator("summary").click()
+    fold.locator("summary").click()
+    pg.evaluate("window.__desk.render()")
+    assert pg.locator('[data-id=both] details.desk-more').evaluate("d => d.open") is False
+    fold.locator("summary").click()
+    pg.evaluate("window.__desk.render()")
+    assert pg.locator('[data-id=both] details.desk-more').evaluate("d => d.open") is True
