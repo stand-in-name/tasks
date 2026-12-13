@@ -399,3 +399,27 @@ def test_enter_in_the_answer_box_means_done_and_undo_takes_the_answer_back(pages
     pg.wait_for_function("() => !document.getElementById('step').open")
     pg.wait_for_timeout(200)
     assert pg.query_selector("[data-id=t_do]") is not None
+
+
+def test_a_steps_sheet_sets_its_title_apart_with_time_deadline_and_why(pages):
+    board = json.loads(json.dumps(BOARD))
+    hot = next(t for t in board["tasks"] if t["id"] == "t_hot")
+    hot["note"] = ("About 10 minutes, by 14 Dec. Work waits on it.\n"
+                   "Only you can do it: accounts need a person's phone.\n"
+                   "Follow the five steps.\nPress the button below to open it.")
+    hot["links"] = [{"label": "Open the steps page", "url": "https://example.org/steps"}]
+    gh = FakeGitHub(text=json.dumps(board), files={"desk.json": json.dumps(DESK)})
+    pg = pages.open(storage=connected("gur", api=gh.base))
+    pg.wait_for_selector("#list .task")
+    pg.click("[data-id=t_hot] .task-text")
+    pg.wait_for_function("() => document.getElementById('step').open")
+    assert pg.text_content("#st-kind") == "Blocks work now"
+    assert pg.eval_on_selector_all("#st-meta span", "els => els.map(e => e.textContent)") == ["About 10 min", "By 14 Dec"]
+    assert pg.text_content("#st-why") == "Accounts need a person's phone."
+    assert pg.eval_on_selector_all("#st-note p", "els => els.map(e => e.textContent)") == ["Follow the five steps."]
+    pg.click("#step button[value=cancel]")
+    pg.click("[data-id=t_do] .task-text")  # a step with no note: no empty parts, Done is the main button
+    pg.wait_for_function("() => document.getElementById('step').open")
+    assert pg.text_content("#st-kind") == "For your hands"
+    assert pg.is_hidden("#st-why-part") and pg.is_hidden("#st-more-part") and pg.is_hidden("#st-meta")
+    assert pg.get_attribute("#step", "data-links") == "false"

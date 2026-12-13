@@ -450,7 +450,29 @@ export function stepView(task) {
     line = line.replace(URL_RX, '').replace(/\s{2,}/g, ' ').replace(/\s+([.,;:])/g, '$1').trim();
     if (line && !/^[.,;:()\s-]*$/.test(line)) lines.push(line);
   }
-  return { title: plainText(task), lines, links };
+  // The facts he scans for (how long, by when) come out of the words into
+  // their own row, and "Only you can do it: ..." becomes the "Why you" part
+  // (Gur, 13 Dec: the title must stand apart from the explanation).
+  let minutes = null;
+  let by = null;
+  let why = null;
+  const rest = [];
+  for (let line of lines) {
+    const m = line.match(/^About (\S+) minutes?, by ([^.]+)\.\s*(.*)$/i);
+    if (m) {
+      if (m[1] !== '?') minutes = m[1];
+      if (m[2] !== '?') by = m[2].trim();
+      line = m[3].replace(/^work waits on it\.?\s*/i, '').trim();
+      if (!line) continue;
+    }
+    const w = line.match(/^(?:Only you can do it|Why you):\s*(.+)$/i);
+    if (w && !why) { why = w[1].charAt(0).toUpperCase() + w[1].slice(1); continue; }
+    const asked = line.match(/^You asked for it:\s*(.+)$/i);
+    if (asked && !why) { why = `You asked for it: ${asked[1]}`; continue; }
+    if (/^press the button below/i.test(line)) continue; // the buttons say it
+    rest.push(line);
+  }
+  return { title: plainText(task), lines: rest, links, minutes, by, why, blocks: task.state === 'flagged' };
 }
 
 // The answer the founder gave a step he finished, if any (newest wins).
