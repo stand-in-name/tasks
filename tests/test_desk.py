@@ -339,9 +339,9 @@ def test_a_step_opens_read_only_with_its_links_as_buttons_and_keeps_its_answer(p
     pg.wait_for_function("() => document.getElementById('step').open")
     assert not pg.is_visible("#d-note")  # nothing of the organization's words to edit
     assert pg.text_content("#st-title") == "paste the token"
+    assert pg.text_content("#st-what") == "Work waits on it, because only you can paste it."
     paras = pg.eval_on_selector_all("#st-note p", "els => els.map(e => e.textContent)")
-    assert paras == ["Work waits on it, because only you can paste it.",
-                     "Open the page, copy the token and paste it in Settings, see for help."]
+    assert paras == ["Open the page, copy the token and paste it in Settings, see for help."]
     links = pg.eval_on_selector_all("#st-links a", "els => els.map(e => [e.textContent, e.getAttribute('href'), e.target])")
     assert links == [["Open pull request 70", "https://github.com/acme/start-up/pull/70", "_blank"],
                      ["Open example.org", "https://example.org/help", "_blank"],
@@ -405,6 +405,7 @@ def test_a_steps_sheet_sets_its_title_apart_with_time_deadline_and_why(pages):
     board = json.loads(json.dumps(BOARD))
     hot = next(t for t in board["tasks"] if t["id"] == "t_hot")
     hot["note"] = ("About 10 minutes, by 14 Dec. Work waits on it.\n"
+                   "What it is: the organization gets a GitHub account of its own.\n"
                    "Only you can do it: accounts need a person's phone.\n"
                    "Follow the five steps.\nPress the button below to open it.")
     hot["links"] = [{"label": "Open the steps page", "url": "https://example.org/steps"}]
@@ -416,10 +417,13 @@ def test_a_steps_sheet_sets_its_title_apart_with_time_deadline_and_why(pages):
     assert pg.text_content("#st-kind") == "Blocks work now"
     assert pg.eval_on_selector_all("#st-meta span", "els => els.map(e => e.textContent)") == ["About 10 min", "By 14 Dec"]
     assert pg.text_content("#st-why") == "Accounts need a person's phone."
+    assert pg.text_content("#st-what") == "The organization gets a GitHub account of its own."
+    order = pg.eval_on_selector_all(".step-part:not([hidden]) h3", "els => els.map(e => e.textContent)")
+    assert order == ["What it is", "Why you", "More"]
     assert pg.eval_on_selector_all("#st-note p", "els => els.map(e => e.textContent)") == ["Follow the five steps."]
     pg.click("#step button[value=cancel]")
     pg.click("[data-id=t_do] .task-text")  # a step with no note: no empty parts, Done is the main button
     pg.wait_for_function("() => document.getElementById('step').open")
     assert pg.text_content("#st-kind") == "For your hands"
-    assert pg.is_hidden("#st-why-part") and pg.is_hidden("#st-more-part") and pg.is_hidden("#st-meta")
+    assert pg.is_hidden("#st-why-part") and pg.is_hidden("#st-more-part") and pg.is_hidden("#st-meta") and pg.is_hidden("#st-what-part")
     assert pg.get_attribute("#step", "data-links") == "false"

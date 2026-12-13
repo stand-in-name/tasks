@@ -858,6 +858,8 @@ function openStep(task) {
     return c;
   }));
   $('st-meta').hidden = !meta.length;
+  $('st-what').textContent = v.what || '';
+  $('st-what-part').hidden = !v.what;
   $('st-why').textContent = v.why || '';
   $('st-why-part').hidden = !v.why;
   $('st-more-part').hidden = !v.lines.length;

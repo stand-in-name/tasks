@@ -412,7 +412,7 @@ export function deserialize(text) {
 
 export const ANSWERS_KEPT = 100;
 const URL_RX = /https?:\/\/[^\s<>"')]+[^\s<>"').,;:!?]/g;
-const OLD_HOW = /^(mark it done here|to answer more than done)/i;
+const OLD_HOW = /^(mark it done here|to answer more than done|from the organization: item)/i;
 
 export function linkLabel(url) {
   let u;
@@ -456,6 +456,7 @@ export function stepView(task) {
   let minutes = null;
   let by = null;
   let why = null;
+  let what = null;
   const rest = [];
   for (let line of lines) {
     const m = line.match(/^About (\S+) minutes?, by ([^.]+)\.\s*(.*)$/i);
@@ -465,6 +466,8 @@ export function stepView(task) {
       line = m[3].replace(/^work waits on it\.?\s*/i, '').trim();
       if (!line) continue;
     }
+    const it = line.match(/^What it is:\s*(.+)$/i);
+    if (it && !what) { what = it[1].charAt(0).toUpperCase() + it[1].slice(1); continue; }
     const w = line.match(/^(?:Only you can do it|Why you):\s*(.+)$/i);
     if (w && !why) { why = w[1].charAt(0).toUpperCase() + w[1].slice(1); continue; }
     const asked = line.match(/^You asked for it:\s*(.+)$/i);
@@ -472,7 +475,11 @@ export function stepView(task) {
     if (/^press the button below/i.test(line)) continue; // the buttons say it
     rest.push(line);
   }
-  return { title: plainText(task), lines: rest, links, minutes, by, why, blocks: task.state === 'flagged' };
+  // What the task is ranks above why it is his (Gur, 13 Dec: "this is more
+  // important then why me"). A note with no "What it is:" line gives its first
+  // line of explanation for it.
+  if (!what && rest.length) what = rest.shift();
+  return { title: plainText(task), what, lines: rest, links, minutes, by, why, blocks: task.state === 'flagged' };
 }
 
 // The answer the founder gave a step he finished, if any (newest wins).
