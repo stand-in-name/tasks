@@ -302,14 +302,15 @@ function lossOf(st, now) {
 // on itself, with the overhead's parts. An estimate by steps, never tokens; the
 // rules of what counts as which are in one page a founder can correct.
 const RULES_URL = 'https://github.com/stand-in-name/start-up/blob/main/org/engine/work-or-overhead.md';
-const pctOf = (n, of) => `${Math.round((100 * (+n || 0)) / of)}%`;
+const pctOf = (n, of) => `${Math.min(100, Math.max(0, Math.round((100 * (+n || 0)) / of)))}%`;
 function efficiencyOf(state, now) {
   if (!('efficiency' in state)) return { line: 'Work against overhead: not counted yet.', days: [] };
   const ef = state.efficiency;
   if (!ef || typeof ef !== 'object' || 'error' in ef) {
     return { line: `Work against overhead: not counted this pass${ef && ef.error ? ` (${String(ef.error).slice(0, 80)})` : ''}.`, days: [] };
   }
-  const parts = arr(ef.overhead_is).length ? arr(ef.overhead_is) : ['self-repair', 'checking', 'messaging', 'rewriting'];
+  const named = arr(ef.overhead_is).filter((c) => typeof c === 'string' && c !== 'work');
+  const parts = named.length ? named : ['self-repair', 'checking', 'messaging', 'rewriting'];
   const days = [];
   for (const [key, label] of [['today', 'Today'], ['yesterday', 'Yesterday']]) {
     const d = bag(ef[key]);
