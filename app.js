@@ -847,7 +847,22 @@ let stepTask = null;
 function openStep(task) {
   stepTask = task;
   const v = stepView(task);
+  $('st-kind').textContent = v.blocks ? 'Blocks work now' : 'For your hands';
+  $('step').dataset.blocks = String(v.blocks);
+  $('step').dataset.links = String(v.links.length > 0); // with a link to press, Done steps back
   $('st-title').textContent = v.title;
+  const meta = [v.minutes && `About ${v.minutes} min`, v.by && `By ${v.by}`].filter(Boolean);
+  $('st-meta').replaceChildren(...meta.map((m) => {
+    const c = document.createElement('span');
+    c.textContent = m;
+    return c;
+  }));
+  $('st-meta').hidden = !meta.length;
+  $('st-what').textContent = v.what || '';
+  $('st-what-part').hidden = !v.what;
+  $('st-why').textContent = v.why || '';
+  $('st-why-part').hidden = !v.why;
+  $('st-more-part').hidden = !v.lines.length;
   $('st-note').replaceChildren(...v.lines.map((l) => {
     const para = document.createElement('p');
     para.textContent = l;
@@ -865,7 +880,7 @@ function openStep(task) {
   $('st-answer').value = '';
   $('step').returnValue = ''; // a cancel keeps the last value: never finish by an old Done
   $('st-age').textContent = `${taskRef(sync.state, task)}` + (task.created
-    ? ` · from ${new Date(task.created).toLocaleDateString()}` : '');
+    ? ` · added ${new Date(task.created).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : '');
   $('step').showModal();
 }
 

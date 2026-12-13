@@ -570,14 +570,47 @@ select {
   .sheet { box-shadow: 0 20px 50px rgba(16, 24, 40, .25); }
 }
 
-/* --- a step the organization filed: words, then its links as buttons --- */
+/* --- a step the organization filed: a head that stands apart, then the why,
+   the steps, its links as buttons, the answer (Gur, 13 Dec) --- */
 
-.step-note p { margin: 0 0 10px; font-size: 15px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
-.step-links { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 14px; }
+.step-sheet { padding: 0; overflow: hidden; }
+.step-sheet form { display: flex; flex-direction: column; }
+.step-head {
+  padding: 20px 20px 16px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg));
+  border-bottom: 1px solid var(--line);
+}
+.step-sheet[data-blocks="true"] .step-head { background: color-mix(in srgb, var(--flag) 9%, var(--bg)); }
+.step-kind {
+  margin: 0 0 6px; font: 700 11.5px/1 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--accent);
+}
+.step-sheet[data-blocks="true"] .step-kind { color: var(--flag); }
+.step-sheet .step-head h2 { margin: 0; font-size: 21px; line-height: 1.25; font-weight: 700; word-break: break-word; }
+.step-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
+.step-meta[hidden] { display: none; }
+.step-meta span {
+  padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  background: var(--bg); border: 1px solid var(--line); color: var(--text);
+}
+.step-part { padding: 16px 20px 0; }
+.step-part[hidden] { display: none; }
+.step-part h3 {
+  margin: 0 0 6px; font: 700 11.5px/1 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted);
+}
+.step-what p { font-size: 17px; line-height: 1.45; font-weight: 500; }
+.step-part p, .step-note p { margin: 0 0 8px; font-size: 15.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.step-links { display: flex; flex-direction: column; gap: 8px; padding: 8px 20px 4px; }
 .step-links:empty { display: none; }
 .step-link {
-  display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px;
-  border: 1px solid var(--accent); border-radius: var(--radius);
-  color: var(--accent); font: 600 15px/1.2 system-ui, sans-serif; text-decoration: none; text-align: center;
+  display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 14px;
+  border-radius: var(--radius); background: var(--accent); color: var(--on-accent);
+  font: 600 16px/1.2 system-ui, sans-serif; text-decoration: none; text-align: center;
 }
-.step-link::after { content: " ↗"; margin-inline-start: 4px; }
+.step-link::after { content: "↗"; margin-inline-start: 8px; opacity: .85; }
+.step-answer { margin: 16px 20px 0; }
+.step-sheet menu { margin: 14px 0 0; padding: 0 20px; }
+.step-sheet[data-links="true"] menu .primary { background: var(--surface); color: var(--accent); border: 1.5px solid var(--accent); }
+.step-sheet #st-edit { color: var(--muted); font-weight: 500; font-size: 14px; padding: 0 4px; text-align: start; }
+.step-ref { margin: 8px 20px 16px; text-align: end; font-size: 12px; }
