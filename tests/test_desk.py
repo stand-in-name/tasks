@@ -376,3 +376,26 @@ def test_a_step_can_still_be_edited_and_a_founders_own_task_keeps_its_sheet(page
     pg.click("[data-id=t_own] .task-text")
     pg.wait_for_function("() => document.getElementById('detail').open")
     assert not pg.evaluate("() => document.getElementById('step').open")
+
+
+def test_enter_in_the_answer_box_means_done_and_undo_takes_the_answer_back(pages):
+    gh = board_fake()
+    pg = pages.open(storage=connected("gur", api=gh.base))
+    pg.wait_for_selector("#list .task")
+    pg.click("[data-id=t_do] .task-text")
+    pg.wait_for_function("() => document.getElementById('step').open")
+    pg.fill("#st-answer", "not me")
+    pg.press("#st-answer", "Enter")
+    pg.wait_for_selector("[data-id=t_do]", state="detached")
+    assert not pg.evaluate("() => document.getElementById('detail').open")
+    assert pg.evaluate("() => window.__tasks.sync.state.answers.map(a => a.answer)") == ["not me"]
+    pg.click("#undo")
+    pg.wait_for_selector("[data-id=t_do]")
+    assert pg.evaluate("() => (window.__tasks.sync.state.answers || []).length") == 0
+    # Escape on the next one never finishes it with the old Done.
+    pg.click("[data-id=t_do] .task-text")
+    pg.wait_for_function("() => document.getElementById('step').open")
+    pg.keyboard.press("Escape")
+    pg.wait_for_function("() => !document.getElementById('step').open")
+    pg.wait_for_timeout(200)
+    assert pg.query_selector("[data-id=t_do]") is not None

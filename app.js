@@ -863,10 +863,19 @@ function openStep(task) {
     return a;
   }));
   $('st-answer').value = '';
+  $('step').returnValue = ''; // a cancel keeps the last value: never finish by an old Done
   $('st-age').textContent = `${taskRef(sync.state, task)}` + (task.created
     ? ` · from ${new Date(task.created).toLocaleDateString()}` : '');
   $('step').showModal();
 }
+
+// Edit is a plain button, not a submit, so Enter in the answer box means Done.
+$('st-edit').addEventListener('click', () => $('step').close('edit'));
+// Enter (or the phone's Go) in the answer box means Done, never the form's
+// first button.
+$('st-answer').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('step').close('done'); }
+});
 
 $('step').addEventListener('close', () => {
   const t = stepTask;

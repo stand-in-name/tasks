@@ -143,6 +143,10 @@ export function applyMutation(state, m) {
     case 'add':
     case 'restore': {
       if (state.tasks.some((t) => t.id === m.task.id)) return state;
+      // An undone finish takes its answer back too, so it is never filed later.
+      if (m.op === 'restore' && Array.isArray(state.answers) && state.answers.some((a) => a && a.id === m.task.id)) {
+        state = { ...state, answers: state.answers.filter((a) => !a || a.id !== m.task.id) };
+      }
       // The number is given here, not when the mutation is built, so a change
       // replayed on a fresher board takes the next free number there. An undone
       // finish keeps its own number, unless another task holds it.
@@ -416,7 +420,8 @@ export function linkLabel(url) {
   const m = u.hostname === 'github.com' && u.pathname.match(/^\/[^/]+\/([^/]+)\/(pull|issues)\/(\d+)/);
   if (m) return `Open ${m[2] === 'pull' ? 'pull request' : 'issue'} ${m[3]}`;
   if (u.hostname === 'github.com') {
-    const last = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '');
+    let last = u.pathname.split('/').filter(Boolean).pop() || '';
+    try { last = decodeURIComponent(last); } catch { /* keep it as written */ }
     return last ? `Open ${last.replace(/\.(md|html|json)$/, '').replace(/[-_]/g, ' ')}` : 'Open on GitHub';
   }
   return `Open ${u.hostname.replace(/^www\./, '')}`;
@@ -439,7 +444,7 @@ export function stepView(task) {
     let line = raw.trim();
     if (OLD_HOW.test(line)) continue;
     // "The details: https://..." becomes a button called "The details".
-    const lead = line.match(/^([^:]{2,40}):\s*(https?:\/\/\S+)\s*$/);
+    const lead = line.match(/^([^:]{2,40}):\s*(https?:\/\/\S+?)[.,;:!?)]*\s*$/);
     if (lead) { push(lead[2], lead[1]); continue; }
     for (const u of line.match(URL_RX) || []) push(u);
     line = line.replace(URL_RX, '').replace(/\s{2,}/g, ' ').replace(/\s+([.,;:])/g, '$1').trim();

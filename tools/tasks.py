@@ -780,10 +780,10 @@ def cmd_list(args, backend):
 
 def parse_links(raw):
     """'Label=https://...' pairs into [{label, url}]: the buttons on a step's sheet (Gur, 13 Dec: links pressable,
-    not inside the note). The label is cut at the last '=' before the address, so a label may hold '='."""
+    not inside the note). The label ends at the first '=http', so an address may hold another (a sign-in's continue=https://...)."""
     out = []
     for r in raw:
-        i = r.rfind("=http")
+        i = r.find("=http")
         label, url = (r[:i], r[i + 1:]) if i > 0 else ("", r)
         url = url.strip()
         if not re.match(r"^https?://\S+$", url):
