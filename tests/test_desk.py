@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from conftest import FakeGitHub, connected
+from test_ui import press
 
 
 def ago(hours):
@@ -318,3 +319,83 @@ def test_an_open_more_stays_open_across_the_poll(pages):
     fold.locator("summary").click()
     pg.evaluate("window.__desk.render()")
     assert pg.locator('[data-id=both] details.desk-more').evaluate("d => d.open") is True
+
+
+# --- a step's sheet (Gur, 13 Dec): read-only, its links as buttons, an answer box ----------
+
+def test_a_step_opens_read_only_with_its_links_as_buttons_and_keeps_its_answer(pages):
+    board = json.loads(json.dumps(BOARD))
+    hot = next(t for t in board["tasks"] if t["id"] == "t_hot")
+    hot["note"] = ("Work waits on it, because only you can paste it.\n"
+                   "Open the page, copy the token and paste it in Settings, see https://example.org/help for help.\n"
+                   "The steps: https://example.org/steps\n"
+                   "Mark it done here when done. To answer more than done, write 'answer: ...' first.")
+    hot["links"] = [{"label": "Open pull request 70", "url": "https://github.com/acme/start-up/pull/70"},
+                    {"label": "bad", "url": "javascript:alert(1)"}]
+    gh = FakeGitHub(text=json.dumps(board), files={"desk.json": json.dumps(DESK)})
+    pg = pages.open(storage=connected("gur", api=gh.base))
+    pg.wait_for_selector("#list .task")
+    pg.click("[data-id=t_hot] .task-text")
+    pg.wait_for_function("() => document.getElementById('step').open")
+    assert not pg.is_visible("#d-note")  # nothing of the organization's words to edit
+    assert pg.text_content("#st-title") == "paste the token"
+    paras = pg.eval_on_selector_all("#st-note p", "els => els.map(e => e.textContent)")
+    assert paras == ["Work waits on it, because only you can paste it.",
+                     "Open the page, copy the token and paste it in Settings, see for help."]
+    links = pg.eval_on_selector_all("#st-links a", "els => els.map(e => [e.textContent, e.getAttribute('href'), e.target])")
+    assert links == [["Open pull request 70", "https://github.com/acme/start-up/pull/70", "_blank"],
+                     ["Open example.org", "https://example.org/help", "_blank"],
+                     ["The steps", "https://example.org/steps", "_blank"]]
+    pg.fill("#st-answer", "later, after lunch")
+    press(pg, "step", "#st-done")
+    assert pg.query_selector("[data-id=t_hot]") is None
+    pg.wait_for_function("() => window.__tasks.sync.state.answers && window.__tasks.sync.state.answers.length === 1")
+    a = pg.evaluate("() => window.__tasks.sync.state.answers[0]")
+    assert (a["id"], a["num"], a["answer"]) == ("t_hot", 2, "later, after lunch")
+    pg.wait_for_function("() => !window.__tasks.sync.pending || window.__tasks.sync.pending.length === 0")
+    import time
+    for _ in range(50):
+        saved = gh.state()
+        if saved.get("answers"):
+            break
+        time.sleep(0.1)
+    assert saved["answers"][0]["answer"] == "later, after lunch"
+    assert all(t["id"] != "t_hot" for t in saved["tasks"])
+
+
+def test_a_step_can_still_be_edited_and_a_founders_own_task_keeps_its_sheet(pages):
+    gh = board_fake()
+    pg = pages.open(storage=connected("gur", api=gh.base))
+    pg.wait_for_selector("#list .task")
+    pg.click("[data-id=t_do] .task-text")
+    pg.wait_for_function("() => document.getElementById('step').open")
+    pg.click("#st-edit")
+    pg.wait_for_function("() => document.getElementById('detail').open")
+    assert pg.input_value("#d-text") == "Do: mark the markets"
+    pg.click("#detail button[value=cancel]")
+    pg.click("[data-id=t_own] .task-text")
+    pg.wait_for_function("() => document.getElementById('detail').open")
+    assert not pg.evaluate("() => document.getElementById('step').open")
+
+
+def test_enter_in_the_answer_box_means_done_and_undo_takes_the_answer_back(pages):
+    gh = board_fake()
+    pg = pages.open(storage=connected("gur", api=gh.base))
+    pg.wait_for_selector("#list .task")
+    pg.click("[data-id=t_do] .task-text")
+    pg.wait_for_function("() => document.getElementById('step').open")
+    pg.fill("#st-answer", "not me")
+    pg.press("#st-answer", "Enter")
+    pg.wait_for_selector("[data-id=t_do]", state="detached")
+    assert not pg.evaluate("() => document.getElementById('detail').open")
+    assert pg.evaluate("() => window.__tasks.sync.state.answers.map(a => a.answer)") == ["not me"]
+    pg.click("#undo")
+    pg.wait_for_selector("[data-id=t_do]")
+    assert pg.evaluate("() => (window.__tasks.sync.state.answers || []).length") == 0
+    # Escape on the next one never finishes it with the old Done.
+    pg.click("[data-id=t_do] .task-text")
+    pg.wait_for_function("() => document.getElementById('step').open")
+    pg.keyboard.press("Escape")
+    pg.wait_for_function("() => !document.getElementById('step').open")
+    pg.wait_for_timeout(200)
+    assert pg.query_selector("[data-id=t_do]") is not None

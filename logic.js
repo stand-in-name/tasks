@@ -143,6 +143,10 @@ export function applyMutation(state, m) {
     case 'add':
     case 'restore': {
       if (state.tasks.some((t) => t.id === m.task.id)) return state;
+      // An undone finish takes its answer back too, so it is never filed later.
+      if (m.op === 'restore' && Array.isArray(state.answers) && state.answers.some((a) => a && a.id === m.task.id)) {
+        state = { ...state, answers: state.answers.filter((a) => !a || a.id !== m.task.id) };
+      }
       // The number is given here, not when the mutation is built, so a change
       // replayed on a fresher board takes the next free number there. An undone
       // finish keeps its own number, unless another task holds it.
@@ -169,6 +173,21 @@ export function applyMutation(state, m) {
       return mapTask(state, m.id, (t) => ({ ...t, note: m.note }));
     case 'delete':
       return { ...state, tasks: state.tasks.filter((t) => t.id !== m.id) };
+    case 'finish': {
+      // A step the organization filed, marked done from its sheet, with the
+      // founder's answer if he gave one (Gur, 13 Dec: tasks are mostly the
+      // organization's now). The answer is kept beside the board, in
+      // `answers`, because the task itself leaves it: the organization reads
+      // it there, so an answer written a moment before Done is never lost.
+      // A finish replayed after the task already left (taken off another
+      // way while this phone was offline) still keeps a typed answer.
+      const task = state.tasks.find((t) => t.id === m.id);
+      const answer = typeof m.answer === 'string' ? m.answer.trim().slice(0, 2000) : '';
+      if (!task && !answer) return state;
+      const kept = (Array.isArray(state.answers) ? state.answers : []).filter((a) => a && a.id !== m.id);
+      const entry = { id: m.id, num: task ? task.num : null, text: task ? task.text : null, answer, at: m.at || null };
+      return { ...state, answers: [...kept, entry].slice(-ANSWERS_KEPT), tasks: state.tasks.filter((t) => t.id !== m.id) };
+    }
     case 'move': {
       const from = state.tasks.findIndex((t) => t.id === m.id);
       if (from < 0) return state;
@@ -382,6 +401,63 @@ export function deserialize(text) {
   };
   for (const [k, v] of Object.entries(raw)) if (!TOP_KEYS.includes(k)) state[k] = v;
   return withNumbers(state);
+}
+
+// --- a step's sheet: its words and its links, apart -------------------------
+// Gur, 13 Dec: "the links for the task should be pressable, not inside the body
+// of text so i have to copy them". A step's links come as buttons: the task's own
+// `links` ([{label, url}], given when the organization files it), then any
+// address left in the note, which is taken out of the words. The note's old
+// line on how to answer goes too: the sheet has its own answer box.
+
+export const ANSWERS_KEPT = 100;
+const URL_RX = /https?:\/\/[^\s<>"')]+[^\s<>"').,;:!?]/g;
+const OLD_HOW = /^(mark it done here|to answer more than done)/i;
+
+export function linkLabel(url) {
+  let u;
+  try { u = new URL(url); } catch { return 'Open the link'; }
+  const m = u.hostname === 'github.com' && u.pathname.match(/^\/[^/]+\/([^/]+)\/(pull|issues)\/(\d+)/);
+  if (m) return `Open ${m[2] === 'pull' ? 'pull request' : 'issue'} ${m[3]}`;
+  if (u.hostname === 'github.com') {
+    let last = u.pathname.split('/').filter(Boolean).pop() || '';
+    try { last = decodeURIComponent(last); } catch { /* keep it as written */ }
+    return last ? `Open ${last.replace(/\.(md|html|json)$/, '').replace(/[-_]/g, ' ')}` : 'Open on GitHub';
+  }
+  return `Open ${u.hostname.replace(/^www\./, '')}`;
+}
+
+const safeUrl = (v) => typeof v === 'string' && /^https?:\/\//.test(v.trim()) ? v.trim() : null;
+
+export function stepView(task) {
+  const links = [];
+  const seen = new Set();
+  const push = (url, label) => {
+    const u = safeUrl(url);
+    if (!u || seen.has(u)) return;
+    seen.add(u);
+    links.push({ url: u, label: (typeof label === 'string' && label.trim()) || linkLabel(u) });
+  };
+  for (const l of Array.isArray(task && task.links) ? task.links : []) if (l) push(l.url, l.label);
+  const lines = [];
+  for (const raw of String((task && task.note) || '').split('\n')) {
+    let line = raw.trim();
+    if (OLD_HOW.test(line)) continue;
+    // "The details: https://..." becomes a button called "The details".
+    const lead = line.match(/^([^:]{2,40}):\s*(https?:\/\/\S+?)[.,;:!?)]*\s*$/);
+    if (lead) { push(lead[2], lead[1]); continue; }
+    for (const u of line.match(URL_RX) || []) push(u);
+    line = line.replace(URL_RX, '').replace(/\s{2,}/g, ' ').replace(/\s+([.,;:])/g, '$1').trim();
+    if (line && !/^[.,;:()\s-]*$/.test(line)) lines.push(line);
+  }
+  return { title: plainText(task), lines, links };
+}
+
+// The answer the founder gave a step he finished, if any (newest wins).
+export function answerOf(state, id) {
+  const list = Array.isArray(state && state.answers) ? state.answers : [];
+  for (let i = list.length - 1; i >= 0; i--) if (list[i] && list[i].id === id) return list[i];
+  return null;
 }
 
 // --- what kind of thing a board item is -------------------------------------------

@@ -396,7 +396,7 @@ def parse_quick_add(text, state):
 
 LABELS = {
     "add": "add", "delete": "done", "setState": "mark", "setOwner": "own", "move": "move",
-    "setText": "edit", "setNote": "note", "restore": "undo",
+    "setText": "edit", "setNote": "note", "restore": "undo", "finish": "done",
 }
 
 
@@ -778,6 +778,20 @@ def cmd_list(args, backend):
         print("no tasks match")
 
 
+def parse_links(raw):
+    """'Label=https://...' pairs into [{label, url}]: the buttons on a step's sheet (Gur, 13 Dec: links pressable,
+    not inside the note). The label ends at the first '=http', so an address may hold another (a sign-in's continue=https://...)."""
+    out = []
+    for r in raw:
+        i = r.find("=http")
+        label, url = (r[:i], r[i + 1:]) if i > 0 else ("", r)
+        url = url.strip()
+        if not re.match(r"^https?://\S+$", url):
+            raise BoardError(f"a link is LABEL=URL with an http(s) address: {r!r}")
+        out.append({"label": label.strip()[:60] or "Open the link", "url": url})
+    return out
+
+
 def cmd_add(args, backend):
     state = backend.load()
     parsed = parse_quick_add(args.text, state)
@@ -799,6 +813,9 @@ def cmd_add(args, backend):
             "state": task_state, "owner": owner, "note": args.note or "", "created": now_iso(),
         },
     }
+    links = parse_links(getattr(args, "link", None) or [])
+    if links:
+        m["task"]["links"] = links
     after = backend.update([m])
     added = next(t for t in after["tasks"] if t["id"] == m["task"]["id"])
     print(task_ref(after, added))
@@ -887,6 +904,8 @@ def build_parser():
     g.add_argument("--flag", action="store_true")
     g.add_argument("--wait", action="store_true")
     s.add_argument("--note")
+    s.add_argument("--link", action="append", default=[], metavar="LABEL=URL",
+                   help="a button on the task's sheet (repeatable): 'Open pull request 70=https://...'")
     s.set_defaults(fn=cmd_add)
 
     for name, fn, help_ in [("flag", cmd_flag, "mark as flagged"), ("wait", cmd_wait, "mark as waiting"),
