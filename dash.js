@@ -297,6 +297,36 @@ function lossOf(st, now) {
   return { pillars: out, asOf: when(loss.as_of, now), window: +loss.window_days || 0, view };
 }
 
+// Work against overhead (Gal's ask g-261212-gal-01; goal g-261212-k-02): for
+// today and yesterday, the share of the organization's steps on actual work and
+// on itself, with the overhead's parts. An estimate by steps, never tokens; the
+// rules of what counts as which are in one page a founder can correct.
+const RULES_URL = 'https://github.com/stand-in-name/start-up/blob/main/org/engine/work-or-overhead.md';
+const pctOf = (n, of) => `${Math.round((100 * (+n || 0)) / of)}%`;
+function efficiencyOf(state, now) {
+  if (!('efficiency' in state)) return { line: 'Work against overhead: not counted yet.', days: [] };
+  const ef = state.efficiency;
+  if (!ef || typeof ef !== 'object' || 'error' in ef) {
+    return { line: `Work against overhead: not counted this pass${ef && ef.error ? ` (${String(ef.error).slice(0, 80)})` : ''}.`, days: [] };
+  }
+  const parts = arr(ef.overhead_is).length ? arr(ef.overhead_is) : ['self-repair', 'checking', 'messaging', 'rewriting'];
+  const days = [];
+  for (const [key, label] of [['today', 'Today'], ['yesterday', 'Yesterday']]) {
+    const d = bag(ef[key]);
+    const by = bag(d.by_class);
+    const steps = +d.steps || 0;
+    if (!steps) { days.push({ key, label, text: 'no steps counted', unclassed: 0 }); continue; }
+    const over = parts.reduce((n, c) => n + (+bag(by[c]).steps || 0), 0);
+    days.push({
+      key, label,
+      text: `Work ${pctOf(bag(by.work).steps, steps)}, overhead ${pctOf(over, steps)} (${parts.map((c) => `${c} ${pctOf(bag(by[c]).steps, steps)}`).join(', ')})`,
+      sub: `${many(steps, 'step')} in ${many(+d.runs || 0, 'run')}${d.day ? `, ${when(d.day, now)}` : ''}`,
+      unclassed: +d.unclassed || 0,
+    });
+  }
+  return { line: '', days };
+}
+
 export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}) {
   const f = file || STATUS_CODEC.emptyState();
   const st = bag(f.status);
@@ -349,6 +379,7 @@ export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}
     replans: arr(bag(st.replans).entries).map((e) => ({ at: when(e.at, now), cause: String(e.cause || '') })),
     others: arr(others),
     workings,
+    efficiency: efficiencyOf(state, now),
   };
 }
 
@@ -461,6 +492,21 @@ export function renderDash(h, m) {
     ]));
   }
   kids.push(band('On its own'), h('section', { class: 'dash-box', id: 'dash-own' }, did));
+
+  // 5b. Its work against its overhead, an estimate (g-261212-k-02).
+  const ef = m.efficiency;
+  const efBox = ef.days.length
+    ? ef.days.map((d) => h('p', { class: 'dash-ef', 'data-day': d.key }, [
+      h('b', { text: `${d.label}: ` }), d.text,
+      d.sub ? h('span', { class: 'muted', text: ` · ${d.sub}` }) : null,
+      d.unclassed ? h('span', { class: 'muted', text: ` · ${d.unclassed} unclassed` }) : null,
+    ]))
+    : [h('p', { class: 'dash-ef', text: ef.line })];
+  efBox.push(h('p', { class: 'dash-sub' }, [
+    'An estimate: steps, not tokens. ',
+    h('a', { href: RULES_URL, target: '_blank', rel: 'noopener noreferrer', id: 'dash-ef-rules', text: 'What counts as which' }),
+  ]));
+  kids.push(band('Work against overhead'), h('section', { class: 'dash-box', id: 'dash-efficiency' }, efBox));
 
   // 6. The other founder, from the app's own pages.
   if (m.others.length) {
