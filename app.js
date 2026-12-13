@@ -5,7 +5,7 @@
 import {
   grouped, counts, isStale, daysOld, ownerLabel, sharedLabel, ownedBy,
   addMutation, toggleStateMutation, makeId, parseQuickAdd, effectiveTopic, resolveTopic,
-  taskRef, refLine, itemKind, plainText, orgSteps, ownGroups, blocksWork,
+  taskRef, refLine, itemKind, plainText, orgSteps, ownGroups, blocksWork, stepView,
 } from './logic.js';
 import { BUILD } from './version.js';
 import { wirePull } from './refresh.js';
@@ -390,6 +390,7 @@ function escapeHtml(s) {
 // --- actions ---------------------------------------------------------------
 
 function completeTask(task) {
+  if (itemKind(task) === 'do') { finishStep(task, ''); return; }
   const index = sync.state.tasks.filter((t) => t.topic === task.topic).findIndex((t) => t.id === task.id);
   sync.apply({ op: 'delete', id: task.id });
   render();
@@ -838,7 +839,54 @@ $('pdetail').addEventListener('close', () => {
 
 let detailTask = null;
 
-function openDetail(task) {
+// A step the organization filed (a "Do:" task) opens read-only: its words,
+// its links as buttons, an answer box and Done (Gur, 13 Dec: "the whole thing
+// doesnt have to be so editable"). Edit is still one tap away, for the rare fix.
+let stepTask = null;
+
+function openStep(task) {
+  stepTask = task;
+  const v = stepView(task);
+  $('st-title').textContent = v.title;
+  $('st-note').replaceChildren(...v.lines.map((l) => {
+    const para = document.createElement('p');
+    para.textContent = l;
+    return para;
+  }));
+  $('st-links').replaceChildren(...v.links.map((l) => {
+    const a = document.createElement('a');
+    a.className = 'step-link';
+    a.href = l.url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = l.label;
+    return a;
+  }));
+  $('st-answer').value = '';
+  $('st-age').textContent = `${taskRef(sync.state, task)}` + (task.created
+    ? ` · from ${new Date(task.created).toLocaleDateString()}` : '');
+  $('step').showModal();
+}
+
+$('step').addEventListener('close', () => {
+  const t = stepTask;
+  stepTask = null;
+  const how = $('step').returnValue;
+  if (!t) return;
+  if (how === 'edit') { openDetail(t, true); return; }
+  if (how !== 'done') return;
+  finishStep(t, $('st-answer').value);
+});
+
+function finishStep(task, answer) {
+  const index = sync.state.tasks.filter((t) => t.topic === task.topic).findIndex((t) => t.id === task.id);
+  sync.apply({ op: 'finish', id: task.id, answer: String(answer || '').trim(), at: new Date().toISOString() });
+  render();
+  showUndo(task, index);
+}
+
+function openDetail(task, edit = false) {
+  if (!edit && itemKind(task) === 'do') { openStep(task); return; }
   detailTask = task;
   $('d-text').value = task.text;
   $('d-note').value = task.note || '';

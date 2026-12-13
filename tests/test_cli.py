@@ -459,3 +459,15 @@ def test_api_token_can_come_from_the_token_file(api, tmp_path):
     (tmp_path / "cfg" / "tasks").mkdir(parents=True)
     (tmp_path / "cfg" / "tasks" / "token").write_text("good\n", encoding="utf-8")
     assert "call Dana" in run("list", env=env).stdout
+
+
+def test_add_with_links_gives_the_steps_sheet_its_buttons_and_both_writers_keep_them(page, boardfile):
+    run("--file", str(boardfile), "add", "Do: merge it", "--owner", "gur",
+        "--link", "Open pull request 70=https://github.com/acme/start-up/pull/70", env={"TASKS_ME": "gur"})
+    text = boardfile.read_text(encoding="utf-8")
+    t = next(t for t in json.loads(text)["tasks"] if t["text"] == "Do: merge it")
+    assert t["links"] == [{"label": "Open pull request 70", "url": "https://github.com/acme/start-up/pull/70"}]
+    js = page.evaluate("async (t) => { const L = await import('/logic.js'); return L.serialize(L.deserialize(t)); }", text)
+    assert js == text
+    r = run("--file", str(boardfile), "add", "Do: bad", "--link", "x=ftp://nope", check=False)
+    assert r.returncode != 0

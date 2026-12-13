@@ -24,9 +24,10 @@ The code and the tasks sit in separate repos because the token is stored in your
 | `state` | `normal`, `flagged` or `waiting`; one at a time. |
 | `owner` | One person, or none, which means both of us: every task belongs to someone. A task with no owner shows **Both** (**Everyone** once the board has more than two people) and is in each person's **Mine**. |
 | `note` | Optional detail, kept off the list. |
+| `links` | Optional, on the organization's steps: `[{label, url}]`, shown as buttons on the step's sheet (13 Dec 2026, Gur: links pressable, not inside the note). |
 | `created` | Shows an age marker after 30 days. |
 
-Done means deleted; the Git history is the archive. The board's topics and people are listed in `tasks.json`. Edit them there.
+Done means deleted; the Git history is the archive. **A step the organization filed** (its text starts with `Do:`) opens read-only: its words, its links as buttons, an optional answer box ("not me", "later", or a line) and Done; Edit stays one tap away. Its Done keeps his answer in `answers` at the top of `tasks.json` (the last 100: `id`, `num`, `text`, `answer`, `at`), because the task itself leaves the board and the organization reads the answer there. The board's topics and people are listed in `tasks.json`. Edit them there.
 
 **A task's reference** is its topic's letter and its number: `S-12` for a Search task. It's how you name a task to a chat, and tapping it on the row copies the reference and the text, ready to paste. The number is the key; the letter follows the topic, so a task moved from Inbox to Search turns `I-12` into `S-12`, and `tasks.py` finds it as `S-12`, `I-12` or `12`. The letter is the first of the topic's title; give a topic a `letter` in `tasks.json` when two topics start with the same one.
 
