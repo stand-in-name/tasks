@@ -347,6 +347,17 @@ function boot() {
     return e;
   }
 
+  // Whether a text already holds this address, so it is not shown twice.
+  function hasUrl(text, url) {
+    const norm = (u) => String(u || '').trim().replace(/[.,;:!?]+$/, '').replace(/\/+$/, '');
+    return !!text && !!url && String(text).includes(norm(url));
+  }
+  // A card's `where` as a page to open: an https address, else nothing.
+  function pageOf(where) {
+    const m = /^\s*(https:\/\/[^\s<>"')\]]+)\s*$/.exec(String(where || ''));
+    return m ? m[1].replace(/[.,;:!?]+$/, '') : null;
+  }
+
   // Text with its https links made tappable. Everything else stays text.
   function linked(text) {
     const out = [];
@@ -694,6 +705,10 @@ function boot() {
     // reasons fold away under More.
     const what = d.change || d.why;
     if (what) kids.push(h('p', { class: 'desk-what', dir: 'auto' }, linked(what)));
+    // The page the card asks him to judge is one button on its face, and is never
+    // repeated below (Gal, 14 Dec: "you put the same link twice").
+    const page = pageOf(d.where);
+    if (page && ![what, d.why, d.context].some((t) => hasUrl(t, page))) kids.push(h('p', {}, [h('a', { class: 'desk-open', href: page, target: '_blank', rel: 'noopener noreferrer', text: 'Open the page' })]));
     const more = [];
     if (d.change && d.why) more.push(h('p', { dir: 'auto' }, linked(d.why)));
     const facts = [];
@@ -701,7 +716,7 @@ function boot() {
     if (d.lean) facts.push(h('dt', { text: 'Claude recommends' }), h('dd', { dir: 'auto', text: d.lean }));
     if (facts.length) more.push(h('dl', { class: 'desk-facts' }, facts));
     if (d.context) more.push(h('p', { dir: 'auto' }, linked(d.context)));
-    if (d.where) more.push(h('p', { class: 'muted' }, linked(`Where: ${d.where}`)));
+    if (d.where && !page && ![d.change, d.why, d.context].some((t) => hasUrl(t, d.where))) more.push(h('p', { class: 'muted' }, linked(`Where: ${d.where}`)));
     kids.push(...othersAnswers(d, who));
     if (mode === 'coming') {
       if (more.length) kids.push(h('details', { class: 'desk-more' }, [h('summary', { text: 'More' }), ...more]));
@@ -851,7 +866,7 @@ function boot() {
       ]),
       titled(x.title || '', x.at),
       x.body && bodyView(x.body),
-      x.where && h('p', { class: 'muted' }, linked(`Where: ${x.where}`)),
+      x.where && !hasUrl(x.body, x.where) && h('p', { class: 'muted' }, linked(`Where: ${x.where}`)),
       who && h('button', { type: 'button', class: 'desk-mark', text: isRead ? 'Mark unread' : 'Mark read', onclick: () => markRead([x.id], !isRead) }),
     ]);
   }

@@ -435,3 +435,33 @@ def test_a_steps_sheet_sets_its_title_apart_with_time_deadline_and_why(pages):
     assert pg.text_content("#st-kind") == "For your hands"
     assert pg.is_hidden("#st-why-part") and pg.is_hidden("#st-more-part") and pg.is_hidden("#st-meta") and pg.is_hidden("#st-what-part")
     assert pg.get_attribute("#step", "data-links") == "false"
+
+
+def test_a_cards_page_is_one_button_on_its_face_and_no_address_shows_twice(pages):
+    # Gal, 14 Dec: "you put the same link twice, and it happens a lot of times"; the page
+    # the card asks about is a button on its face, the sources stay under More, each once.
+    page = "https://claude.ai/artifact/abc"
+    src = "https://github.com/x/y/blob/main/route.md"
+    desk = json.loads(json.dumps(DESK))
+    desk["decisions"] += [
+        {"id": "pg", "title": "Choose the route", "weight": 1, "for": "both", "kind": "decide", "ready": True,
+         "change": "Choose a thesis.", "why": "Why it matters.", "context": f"Sources:\n- The route: {src}",
+         "where": page, "options": ["Go", "Change it"]},
+        {"id": "dup", "title": "Read the route", "weight": 1, "for": "both", "kind": "decide", "ready": True,
+         "change": "A plan.", "why": "Why.", "context": f"The route: {src}", "where": src, "options": ["Go"]}]
+    desk["updates"] += [{"id": "ud", "at": "2026-12-11T10:00:00Z", "weight": 2, "by": "Claude", "title": "Done",
+                         "body": f"It is ready: {src}", "where": src}]
+    gh = FakeGitHub(text=json.dumps({"version": 1, "topics": [], "people": [], "nextNum": 1, "tasks": []}),
+                    files={"desk.json": json.dumps(desk)})
+    pg = open_desk(pages, gh, "gal")
+    card = pg.locator('[data-id="pg"]')
+    btn = card.locator("a.desk-open")
+    assert btn.count() == 1 and btn.get_attribute("href") == page and btn.is_visible()
+    assert card.locator(f'a[href="{page}"]').count() == 1
+    assert card.locator(f'a[href="{src}"]').count() == 1  # the source stays, under More
+    assert "Where:" not in card.text_content()
+    dup = pg.locator('[data-id="dup"]')
+    assert dup.locator(f'a[href="{src}"]').count() == 1
+    pg.click("#list-updates")
+    ud = pg.locator('[data-id="ud"]')
+    assert ud.locator(f'a[href="{src}"]').count() == 1
