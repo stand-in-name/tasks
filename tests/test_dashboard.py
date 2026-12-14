@@ -247,6 +247,33 @@ def test_dashboard_with_no_status_yet(pages):
     assert pg2.get_attribute("#list-dash", "aria-pressed") == "false"
 
 
+def test_work_against_overhead_for_today_and_yesterday(pages):
+    """g-261212-k-02: the share of steps on work against overhead, an estimate, and a line when it isn't counted."""
+    st = status_file()
+    by = lambda w, s, c, m, r: {"work": {"runs": 1, "steps": w}, "self-repair": {"runs": 1, "steps": s},
+                                "checking": {"runs": 1, "steps": c}, "messaging": {"runs": 1, "steps": m},
+                                "rewriting": {"runs": 0, "steps": r}, "unclassed": {"runs": 0, "steps": 0}}
+    st["status"]["state"]["efficiency"] = {
+        "today": {"day": day(0), "runs": 67, "steps": 186, "by_class": by(12, 135, 15, 24, 0), "unclassed": 0},
+        "yesterday": {"day": day(-1), "runs": 438, "steps": 200, "by_class": by(20, 150, 10, 20, 0), "unclassed": 2},
+        "overhead_is": ["self-repair", "checking", "messaging", "rewriting"], "estimate": True}
+    pg = open_dashboard(pages, fake(st))
+    rows = texts(pg, "#dash-efficiency .dash-ef")
+    assert rows[0].startswith("Today: Work 6%, overhead 94% (self-repair 73%, checking 8%, messaging 13%, rewriting 0%)")
+    assert "186 steps in 67 runs" in rows[0] and "unclassed" not in rows[0]
+    assert rows[1].startswith("Yesterday: Work 10%, overhead 90%") and "2 unclassed" in rows[1]
+    assert "An estimate: steps, not tokens." in pg.text_content("#dash-efficiency")
+    assert pg.get_attribute("#dash-ef-rules", "href").endswith("/org/engine/work-or-overhead.md")
+    # Before the pass counts it, or when its count failed: one line, and the rest of the tab as before.
+    for ef, line in ((None, "not counted yet"), ({"error": "KeyError"}, "not counted this pass (KeyError)")):
+        st2 = status_file()
+        if ef is not None:
+            st2["status"]["state"]["efficiency"] = ef
+        pg2 = open_dashboard(pages, fake(st2))
+        assert line in pg2.text_content("#dash-efficiency")
+        assert pg2.query_selector("#dash-loss") is not None and pg2.query_selector("#dash-own") is not None
+
+
 def test_dashboard_shows_the_keepers_queue(pages):
     # Gur, 14 Dec: "add a visual of the queue to the dashboard"
     gh = fake(status_file())
