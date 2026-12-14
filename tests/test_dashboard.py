@@ -46,6 +46,9 @@ def status_file():
                 "done_in_his_place": {"built": True, "count": 1, "last": "moved a rung"},
                 "checker_catch": {"kind": "on-a-question", "caught": 1, "of": 1, "counts": False},
                 "week": {"gur": {"room": 39.4}},
+                "keeper_queue": {"soft": 40, "founders": 2, "oldest": il(0, days=-3), "oldest_hours": 75, "per_hour": 2,
+                                 "clear_hours": 20.0, "full": True, "full_since": il(400),
+                                 "history": [[il(120)[:13], 30], [il(0)[:13], 42]]},
             },
             "waits": {"built": True,
                       "gur": {"count": 2, "minutes": 95, "oldest": il(0, days=-1), "items": []},
@@ -242,3 +245,20 @@ def test_dashboard_with_no_status_yet(pages):
     assert pg2.is_hidden("#dlist") and pg2.is_visible("#add")
     assert pg2.get_attribute("#list-tasks", "aria-pressed") == "true"
     assert pg2.get_attribute("#list-dash", "aria-pressed") == "false"
+
+
+def test_dashboard_shows_the_keepers_queue(pages):
+    # Gur, 14 Dec: "add a visual of the queue to the dashboard"
+    gh = fake(status_file())
+    pg = open_dashboard(pages, gh)
+    q = pg.text_content("#dash-queue")
+    assert "42 faults waiting" in q and "2 of them your own dings" in q and "the oldest has waited 3 days" in q
+    assert "It takes 2 an hour, so about 20 hours to clear with none new." in q
+    assert pg.eval_on_selector_all("#dash-queue .dash-qbars i", "els => els.length") == 24
+    assert pg.eval_on_selector_all("#dash-queue .dash-qbars i.gap", "els => els.length") == 22  # hours with no pass
+    assert "full since" in pg.inner_text("body")
+    # No queue in the status (an engine before keeperq.py): no section, nothing broken.
+    st = status_file()
+    del st["status"]["state"]["keeper_queue"]
+    pg2 = open_dashboard(pages, fake(st))
+    assert pg2.query_selector("#dash-queue") is None
