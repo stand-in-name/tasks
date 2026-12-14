@@ -796,9 +796,12 @@ function boot() {
   // text that is very difficult for me to understand things from"). Its first line,
   // or first sentence, is the lead and always shows. Lines that start with "- " are
   // points, and up to four of them show under it. The rest folds behind "More", so
-  // nothing is lost. A short body (40 words or fewer) shows whole, as before.
+  // nothing is lost. Since 14 Dec every body shows whole: Gal, "If they're long, that means
+  // that there's a lot of information that needs to be conveyed, and that's okay" (after
+  // "I think the updates you write me in the app are cutted"). The messenger's checks keep
+  // a long body in short paragraphs and points, so it still reads easily.
   const LEAD_POINTS = 4;
-  const SHORT_WORDS = 40;
+  const SHORT_WORDS = Infinity;
   function bodyBlocks(lines) {
     const out = [];
     let list = null;
