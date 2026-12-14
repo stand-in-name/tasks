@@ -272,10 +272,10 @@ def test_a_long_update_shows_its_lead_and_points_and_folds_the_rest(pages):
     # Gal's ding d-261211-06, 11 Dec: a huge block of text under each update. The
     # lead and up to four points show; the rest folds behind "More", nothing lost.
     desk = json.loads(json.dumps(DESK))
-    long_prose = "The page is ready and nothing is asked of you. " + " ".join(["More detail here."] * 30)
+    long_prose = "The page is ready and nothing is asked of you. " + " ".join(["More detail here."] * 50)
     pointed = ("Three ways to search are compared, and nothing is asked of you now.\n"
                "- Your way: one market first, then five to ten talks.\n- The plan's way: narrow eleven markets to one by 31 Jan.\n"
-               "- The chain of talks: no set point where you pick.\n" + " ".join(["The case against each is behind More."] * 10))
+               "- The chain of talks: no set point where you pick.\n" + " ".join(["The case against each is behind More."] * 20))
     desk["updates"] += [{"id": "lp", "at": "2026-12-11T10:00:00Z", "weight": 2, "by": "Claude", "title": "Long prose", "body": long_prose},
                         {"id": "pt", "at": "2026-12-11T10:01:00Z", "weight": 2, "by": "Claude", "title": "Pointed", "body": pointed}]
     gh = FakeGitHub(text=json.dumps({"version": 1, "topics": [], "people": [], "nextNum": 1, "tasks": []}),
@@ -295,12 +295,28 @@ def test_a_long_update_shows_its_lead_and_points_and_folds_the_rest(pages):
     assert pg.locator('[data-id="u1"] details.desk-more').count() == 0
 
 
+def test_an_update_of_up_to_120_words_shows_whole(pages):
+    # Gal, 14 Dec: "I think the updates you write me in the app are cutted". A body the
+    # messenger writes (up to about 110 words) shows whole, with no fold.
+    desk = json.loads(json.dumps(DESK))
+    body = "The organization finished three things since 07:59, and nothing is asked of you. " + " ".join(["It says what changed."] * 22)
+    assert len(body.split()) <= 120
+    desk["updates"] += [{"id": "mid", "at": "2026-12-11T10:00:00Z", "weight": 2, "by": "Claude", "title": "Mid", "body": body}]
+    gh = FakeGitHub(text=json.dumps({"version": 1, "topics": [], "people": [], "nextNum": 1, "tasks": []}),
+                    files={"desk.json": json.dumps(desk)})
+    pg = open_desk(pages, gh, "gal")
+    pg.click("#list-updates")
+    mid = pg.locator('[data-id="mid"]')
+    assert mid.locator("details.desk-more").count() == 0
+    assert mid.locator(".desk-body-text p.desk-text").first.text_content() == body
+
+
 def test_an_open_more_stays_open_across_the_poll(pages):
     # Gal's ding, 12 Dec: a minute after he opened "More" to read, the poll's
     # rebuild closed it under him. Opened and closed folds, and where he was
     # reading, outlast a rebuild.
     desk = json.loads(json.dumps(DESK))
-    long_prose = "The page is ready and nothing is asked of you. " + " ".join(["More detail here."] * 30)
+    long_prose = "The page is ready and nothing is asked of you. " + " ".join(["More detail here."] * 50)
     desk["updates"] += [{"id": "lp", "at": "2026-12-11T10:00:00Z", "weight": 2, "by": "Claude", "title": "Long prose", "body": long_prose}]
     gh = FakeGitHub(text=json.dumps({"version": 1, "topics": [], "people": [], "nextNum": 1, "tasks": []}),
                     files={"desk.json": json.dumps(desk)})

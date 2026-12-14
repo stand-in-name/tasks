@@ -796,9 +796,11 @@ function boot() {
   // text that is very difficult for me to understand things from"). Its first line,
   // or first sentence, is the lead and always shows. Lines that start with "- " are
   // points, and up to four of them show under it. The rest folds behind "More", so
-  // nothing is lost. A short body (40 words or fewer) shows whole, as before.
+  // nothing is lost. A body of 120 words or fewer shows whole: Gal, 14 Dec, "I think the
+  // updates you write me in the app are cutted": at 40 words almost every update (the
+  // messenger writes up to about 110) showed one sentence and hid the rest behind "More".
   const LEAD_POINTS = 4;
-  const SHORT_WORDS = 40;
+  const SHORT_WORDS = 120;
   function bodyBlocks(lines) {
     const out = [];
     let list = null;
