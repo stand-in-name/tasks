@@ -518,7 +518,7 @@ function boot() {
     const same = view.drawn === view.tab;
     if (same) keepFolds(box);
     const y = window.scrollY;
-    box.replaceChildren(...notices(), ...(top ? [top] : []), body, ...(top ? [] : [pushPanel(false)].filter(Boolean)));
+    box.replaceChildren(...notices(dm), ...(top ? [top] : []), body, ...(top ? [] : [pushPanel(false)].filter(Boolean)));
     view.drawn = view.tab;
     restoreFolds(box);
     if (same && window.scrollY !== y) window.scrollTo(window.scrollX, y);
@@ -543,8 +543,15 @@ function boot() {
     }
   }
 
-  function notices() {
+  function notices(dm) {
     const out = [];
+    // The organization gone quiet or frozen, on every page, by this phone's own clock (Gur, 16 Dec, g-261216-gur-05;
+    // post-mortem 2026-12-16-quiet-alarm-rang-12-hours-late): the clerk's alarm waits on GitHub's schedule, which ran
+    // 7 times in 5 days, so the page he opens says it too. The Org page says it in its own card.
+    const hl = dm && dm.health;
+    if (hl && hl.level === 'red' && (hl.word === 'No news' || hl.word === 'Stuck') && view.tab !== 'dashboard') {
+      out.push(h('p', { class: 'desk-note desk-quiet', role: 'alert', text: `${hl.word}: ${hl.line}` }));
+    }
     if (!connected()) out.push(h('p', { class: 'desk-note', text: 'Not connected to GitHub yet. Tap ⚙ above, pick who you are and paste your token.' }));
     else if (!me()) out.push(h('p', { class: 'desk-note', text: 'Tap ⚙ above and pick who you are, so your answers are saved under your name.' }));
     if (connected() && !desk.loaded && desk.status !== 'loading') out.push(h('p', { class: 'desk-note', text: 'The desk can’t be reached right now. What you see may be out of date.' }));

@@ -289,3 +289,21 @@ def test_dashboard_shows_the_keepers_queue(pages):
     del st["status"]["state"]["keeper_queue"]
     pg2 = open_dashboard(pages, fake(st))
     assert pg2.query_selector("#dash-queue") is None
+
+
+def test_a_quiet_org_shows_on_every_page(pages):
+    """Gur, 16 Dec (g-261216-gur-05): the clerk's quiet alarm rang 12 hours late because GitHub's schedule ran 7 times
+    in 5 days. The app's own clock says it on the page he opens, not only on the Org page."""
+    st = status_file()
+    st["status"]["fresh"]["built_at"] = il(150)
+    pg = open_dashboard(pages, fake(st))
+    assert pg.query_selector(".desk-quiet") is None  # the Org page says it in its own card
+    pg.click("#list-decide")
+    pg.wait_for_selector(".desk-quiet")
+    assert "No news" in pg.text_content(".desk-quiet") and "No check has finished since" in pg.text_content(".desk-quiet")
+
+    fresh = status_file()
+    pg = open_dashboard(pages, fake(fresh))
+    pg.click("#list-decide")
+    pg.wait_for_selector("#dlist")
+    assert pg.query_selector(".desk-quiet") is None
