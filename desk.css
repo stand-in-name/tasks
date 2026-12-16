@@ -18,6 +18,8 @@ body[data-desk] { padding-bottom: calc(40px + var(--safe-b)); }
   background: var(--surface); border: 1px solid var(--line); font-size: 14px;
 }
 
+.desk-quiet { border-inline-start: 4px solid var(--flag); background: color-mix(in srgb, var(--flag) 9%, var(--bg)); }
+
 .desk-push { display: flex; flex-direction: column; gap: 8px; font-size: 14.5px; }
 .desk-push p { margin: 0; }
 .desk-push.top {
