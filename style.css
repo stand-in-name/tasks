@@ -276,8 +276,14 @@ body.reordering .task::after {
 
 /* --- sheets --- */
 
+/* A sheet never outgrows the visible screen (dvh: the height a phone's moving
+   toolbar leaves) and scrolls inside, so however long its text, its first word
+   is in view (Gur, 17 Dec, ding d-261217-02; g-261217-k-03). */
 .sheet {
   width: min(520px, 100vw - 24px);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
   border: 1px solid var(--line); border-radius: 16px;
   background: var(--bg); color: var(--text); padding: 18px;
 }
@@ -573,7 +579,7 @@ select {
 /* --- a step the organization filed: a head that stands apart, then the why,
    the steps, its links as buttons, the answer (Gur, 13 Dec) --- */
 
-.step-sheet { padding: 0; overflow: hidden; }
+.step-sheet { padding: 0; } /* scrolls as every sheet does: a clip here hid a long step's start */
 .step-sheet form { display: flex; flex-direction: column; }
 .step-head {
   padding: 20px 20px 16px;
