@@ -14,6 +14,14 @@ import { GitHubStore, LocalStore } from './store.js';
 import { Sync } from './sync.js';
 
 const $ = (id) => document.getElementById(id);
+
+// Every sheet opens at its top, whatever it held before or whatever showModal
+// focused, so a long text is read from its first word (g-261217-k-03).
+function openSheet(id) {
+  const d = $(id);
+  d.showModal();
+  d.scrollTop = 0;
+}
 const LS = window.localStorage;
 const POLL_MS = 60000;
 const DEFAULT_REPO = 'tasks-data';
@@ -664,7 +672,7 @@ $('padd').addEventListener('submit', (e) => {
 
 function openMany() {
   $('pm-text').value = '';
-  $('pmany').showModal();
+  openSheet('pmany');
 }
 
 $('pmany').addEventListener('close', () => {
@@ -731,7 +739,7 @@ function openPerson(id) {
   $('pd-task-add').textContent = `Add “Talk to ${c.name}” to the board`;
   $('pd-task-msg').textContent = '';
   renderPersonExtras();
-  $('pdetail').showModal();
+  openSheet('pdetail');
 }
 
 // The parts of the sheet that change while it is open: the log and the link.
@@ -881,7 +889,7 @@ function openStep(task) {
   $('step').returnValue = ''; // a cancel keeps the last value: never finish by an old Done
   $('st-age').textContent = `${taskRef(sync.state, task)}` + (task.created
     ? ` · added ${new Date(task.created).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : '');
-  $('step').showModal();
+  openSheet('step');
 }
 
 // Edit is a plain button, not a submit, so Enter in the answer box means Done.
@@ -920,7 +928,7 @@ function openDetail(task, edit = false) {
   $('d-age').textContent = `${taskRef(sync.state, task)} · ` + (task.created
     ? `Added ${new Date(task.created).toLocaleDateString()} — ${daysOld(task, new Date().toISOString())} days ago`
     : '');
-  $('detail').showModal();
+  openSheet('detail');
 }
 
 $('detail').addEventListener('close', () => {
@@ -959,7 +967,7 @@ function openSettings(message) {
   $('s-token-help').href = tokenHelpUrl(c.owner);
   $('s-stage').replaceChildren(...psync.state.stages.map((s) => option(s.id, s.title, s.id === psync.state.stage)));
   $('s-msg').textContent = message || (c.token ? 'A token is saved on this device.' : 'No token yet: changes stay on this device.');
-  $('settings').showModal();
+  openSheet('settings');
 }
 
 $('settings-btn').addEventListener('click', () => openSettings());
