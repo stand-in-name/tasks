@@ -362,6 +362,35 @@ function queueOf(state, now) {
   };
 }
 
+// The dings waiting for a fix (Gal's ding d-261213-08; goal g-261213-k-09): every founder ding whose fix is not on
+// main, oldest first, with its age and what it waits on, from the pass's `state.dings_waiting` (start-up's
+// engine/dingage.py). Before the pass counts it, or when its count failed, one line says so.
+const DINGS_SHOWN = 8; // more than this fold under "N more", still listed
+function dingsOf(state, now) {
+  if (!('dings_waiting' in state)) return { line: 'Dings waiting for a fix: not counted yet.', rows: [] };
+  const dw = state.dings_waiting;
+  if (!dw || typeof dw !== 'object' || Array.isArray(dw) || 'error' in dw || dw.built !== true) {
+    const err = dw && typeof dw === 'object' && dw.error ? ` (${String(dw.error).slice(0, 80)})` : '';
+    return { line: `Dings waiting for a fix: not counted this pass${err}.`, rows: [] };
+  }
+  const rows = arr(dw.dings).filter((d) => d && typeof d === 'object').map((d) => {
+    const id = String(d.id || d.ding || '').split('/').pop().replace(/\.md$/, '') || 'a ding';
+    const hours = Number.isFinite(+d.hours) && d.hours !== null ? Math.max(0, +d.hours) : null;
+    const age = typeof d.age === 'string' && d.age.trim() ? d.age.trim()
+      : hours == null ? '' : hours >= 24 ? `${Math.floor(hours / 24)}d ${Math.floor(hours) % 24}h` : `${Math.floor(hours)}h`;
+    const t = israelMs(d.at);
+    return {
+      id,
+      at: Number.isNaN(t) ? (hours == null ? Infinity : now - hours * HOUR) : t,
+      text: `${d.founder ? `${cap(d.founder)}’s ` : ''}${id}: ${age || 'age not kept'}, waits on ${String(d.waits || 'nothing named').slice(0, 200)}`,
+      late: d.late === true,
+    };
+  }).sort((a, b) => a.at - b.at);
+  const count = Number.isFinite(+dw.count) && dw.count !== null ? +dw.count : rows.length;
+  const late = Number.isFinite(+dw.late) && dw.late !== null && typeof dw.late !== 'boolean' ? +dw.late : rows.filter((r) => r.late).length;
+  return { line: '', count, late, rows };
+}
+
 export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}) {
   const f = file || STATUS_CODEC.emptyState();
   const st = bag(f.status);
@@ -402,6 +431,7 @@ export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}
   const place = bag(state.done_in_his_place);
   return {
     queue: queueOf(state, now),
+    dings: dingsOf(state, now),
     none: !f.status,
     health: health(f, now),
     asOf: (() => { const b = israelMs(bag(st.fresh).built_at); return !Number.isNaN(b) && now - b >= OLD_MIN * MIN ? when(bag(st.fresh).built_at, now) : ''; })(),
@@ -533,6 +563,32 @@ export function renderDash(h, m) {
     kids.push(band("The keeper's queue", q.full ? `full${q.fullSince ? ` since ${q.fullSince}` : ''}` : 'keeping up'),
       h('section', { class: `dash-box${q.full ? ' dash-qfull' : ''}`, id: 'dash-queue' }, box));
   }
+
+  // 4c. The founders' dings still waiting for a fix, oldest first, those of 6 hours or more marked.
+  const dg = m.dings;
+  let dgBox;
+  if (dg.line) {
+    dgBox = [h('p', { class: 'dash-dline', text: dg.line })];
+  } else if (!dg.count && !dg.rows.length) {
+    dgBox = [h('p', { class: 'dash-dline', text: 'None: every ding’s fix is in.' })];
+  } else {
+    const li = (r) => h('li', { class: r.late ? 'late' : '', 'data-id': r.id }, [
+      h('p', { dir: 'auto' }, [r.text, r.late ? h('em', { text: '6 hours or more' }) : null]),
+    ]);
+    dgBox = [h('p', { class: 'dash-dline' }, [
+      h('b', { text: `${many(dg.count, 'ding')} waiting for a fix` }),
+      ` · ${dg.late ? `${dg.late} of them 6 hours or more` : 'none of them 6 hours yet'}`,
+    ])];
+    dgBox.push(h('ul', { class: 'dash-list small dash-dings' }, dg.rows.slice(0, DINGS_SHOWN).map(li)));
+    if (dg.rows.length > DINGS_SHOWN) {
+      dgBox.push(h('details', { class: 'desk-more' }, [
+        h('summary', { text: `${dg.rows.length - DINGS_SHOWN} more` }),
+        h('ul', { class: 'dash-list small dash-dings' }, dg.rows.slice(DINGS_SHOWN).map(li)),
+      ]));
+    }
+  }
+  kids.push(band('Dings waiting for a fix', dg.line ? '' : dg.late ? `${dg.late} late` : ''),
+    h('section', { class: 'dash-box', id: 'dash-dings' }, dgBox));
 
   // 5. What it did without asking.
   const did = [h('p', {}, [

@@ -307,3 +307,44 @@ def test_a_quiet_org_shows_on_every_page(pages):
     pg.click("#list-decide")
     pg.wait_for_selector("#dlist")
     assert pg.query_selector(".desk-quiet") is None
+
+
+def test_dings_waiting_for_a_fix_oldest_first(pages):
+    """Gal's ding d-261213-08 (goal g-261213-k-09): every founder ding whose fix is not on main, its age and what it
+    waits on, from state.dings_waiting; one line when the pass hasn't counted it, and the rest of the tab as before."""
+    st = status_file()
+    st["status"]["state"]["dings_waiting"] = {
+        "built": True, "late_after_hours": 6, "count": 2, "late": 1,
+        "dings": [  # out of order on purpose: the tab shows the oldest first
+            {"ding": "dings/gur/d-261213-02.md", "founder": "gur", "at": il(120), "hours": 2.0, "age": "2h",
+             "late": False, "waits": "trial t-261213-297 (running)"},
+            {"ding": "dings/gal/d-261210-01.md", "founder": "gal", "at": il(0, days=-3), "hours": 74.2, "age": "3d 2h",
+             "late": True, "waits": "gal's hands (goal g-261210-k-01)"},
+        ]}
+    pg = open_dashboard(pages, fake(st))
+    box = pg.text_content("#dash-dings")
+    assert "2 dings waiting for a fix · 1 of them 6 hours or more" in box
+    rows = texts(pg, "#dash-dings li")
+    assert rows[0].startswith("Gal’s d-261210-01: 3d 2h, waits on gal's hands (goal g-261210-k-01)")
+    assert rows[0].endswith("6 hours or more")
+    assert rows[1] == "Gur’s d-261213-02: 2h, waits on trial t-261213-297 (running)"
+    assert pg.eval_on_selector_all("#dash-dings li.late", "els => els.map(e => e.dataset.id)") == ["d-261210-01"]
+    assert "1 late" in pg.inner_text(".dash")
+
+    # Every fix in: none.
+    st0 = status_file()
+    st0["status"]["state"]["dings_waiting"] = {"built": True, "late_after_hours": 6, "count": 0, "late": 0, "dings": []}
+    pg0 = open_dashboard(pages, fake(st0))
+    assert pg0.text_content("#dash-dings").strip() == "None: every ding’s fix is in."
+    assert pg0.query_selector("#dash-dings li") is None
+
+    # Before trial t-261213-248 lands, built false, or an error: one line, and the rest of the tab as before.
+    for dw, line in ((None, "not counted yet"), ({"built": False, "error": "OSError: no dings"}, "not counted this pass (OSError: no dings)"),
+                     ({"error": "ImportError: dingage"}, "not counted this pass (ImportError: dingage)"), ({"built": False}, "not counted this pass.")):
+        st2 = status_file()
+        if dw is not None:
+            st2["status"]["state"]["dings_waiting"] = dw
+        pg2 = open_dashboard(pages, fake(st2))
+        assert pg2.text_content("#dash-dings").strip() == f"Dings waiting for a fix: {line}" + ("" if line.endswith(".") else ".")
+        for other in ("#dash-loss", "#dash-doing", "#dash-queue", "#dash-own", "#dash-efficiency"):
+            assert pg2.query_selector(other) is not None, other
