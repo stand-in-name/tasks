@@ -36,7 +36,7 @@ def status_file():
             "state": {
                 "running": "running",
                 "live": [{"task": "worker", "goal": "g-1", "since": il(12), "start": "a" * 32},
-                         {"task": "keeper", "goal": "-", "since": il(9), "start": "b" * 32},
+                         {"task": "fixing-a-fault", "goal": "-", "since": il(9), "start": "b" * 32},
                          {"task": "member", "goal": "-", "since": il(4), "start": "c" * 32},
                          {"task": "member", "goal": "-", "since": il(6), "start": "d" * 32}],
                 "health": {"stalled": False, "idle_passes": 0, "last_start": il(9), "since": None,
@@ -46,9 +46,6 @@ def status_file():
                 "done_in_his_place": {"built": True, "count": 1, "last": "moved a rung"},
                 "checker_catch": {"kind": "on-a-question", "caught": 1, "of": 1, "counts": False},
                 "week": {"gur": {"room": 39.4}},
-                "keeper_queue": {"soft": 40, "founders": 2, "oldest": il(0, days=-3), "oldest_hours": 75, "per_hour": 2,
-                                 "clear_hours": 20.0, "full": True, "full_since": il(400),
-                                 "history": [[il(120)[:13], 30], [il(0)[:13], 42]]},
             },
             "waits": {"built": True,
                       "gur": {"count": 2, "minutes": 95, "oldest": il(0, days=-1), "items": []},
@@ -127,7 +124,7 @@ def test_dashboard_says_how_it_stands_in_plain_words(pages):
     # Doing now and next, in the goals' own words, never their ids.
     live = texts(pg, "#dash-live li")
     assert live[0].startswith("A worker since") and live[0].endswith("Find what a night shift costs a bakery")
-    assert live[1].startswith("The keeper since")
+    assert live[1].startswith("The update loop since")
     assert len(live) == 3 and live[2].startswith("A member × 2 since") and live[2].endswith("Filing what a founder said")
     assert texts(pg, "#dash-next li") == ["List the ovens sold today", "Ask two bakers", "Read the trade press", "and 1 more"]
     assert "g-1" not in pg.text_content("#dash-doing")
@@ -263,7 +260,7 @@ def test_work_against_overhead_for_today_and_yesterday(pages):
     assert "186 steps in 67 runs" in rows[0] and "unclassed" not in rows[0]
     assert rows[1].startswith("Yesterday: Work 10%, overhead 90%") and "2 unclassed" in rows[1]
     assert "An estimate: steps, not tokens." in pg.text_content("#dash-efficiency")
-    assert pg.get_attribute("#dash-ef-rules", "href").endswith("/org/engine/work-or-overhead.md")
+    assert pg.get_attribute("#dash-ef-rules", "href").endswith("/start-up/blob/main/engine/work-or-overhead.md")
     # Before the pass counts it, or when its count failed: one line, and the rest of the tab as before.
     for ef, line in ((None, "not counted yet"), ({"error": "KeyError"}, "not counted this pass (KeyError)")):
         st2 = status_file()
@@ -274,21 +271,12 @@ def test_work_against_overhead_for_today_and_yesterday(pages):
         assert pg2.query_selector("#dash-loss") is not None and pg2.query_selector("#dash-own") is not None
 
 
-def test_dashboard_shows_the_keepers_queue(pages):
-    # Gur, 14 Dec: "add a visual of the queue to the dashboard"
-    gh = fake(status_file())
-    pg = open_dashboard(pages, gh)
-    q = pg.text_content("#dash-queue")
-    assert "42 faults waiting" in q and "2 of them your own dings" in q and "the oldest has waited 3 days" in q
-    assert "It takes 2 an hour, so about 20 hours to clear with none new." in q
-    assert pg.eval_on_selector_all("#dash-queue .dash-qbars i", "els => els.length") == 24
-    assert pg.eval_on_selector_all("#dash-queue .dash-qbars i.gap", "els => els.length") == 22  # hours with no pass
-    assert "full since" in pg.inner_text("body")
-    # No queue in the status (an engine before keeperq.py): no section, nothing broken.
+def test_dashboard_has_no_keepers_queue(pages):
+    # The keeper was retired on 19 Dec and its queue cut from the engine on 20 Dec: an old status's queue shows nothing.
     st = status_file()
-    del st["status"]["state"]["keeper_queue"]
-    pg2 = open_dashboard(pages, fake(st))
-    assert pg2.query_selector("#dash-queue") is None
+    st["status"]["state"]["keeper_queue"] = {"soft": 40, "founders": 2}
+    pg = open_dashboard(pages, fake(st))
+    assert pg.query_selector("#dash-queue") is None
 
 
 def test_a_quiet_org_shows_on_every_page(pages):

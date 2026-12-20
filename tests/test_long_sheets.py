@@ -5,6 +5,7 @@ read from the start"; goal g-261217-k-03). Every sheet is bounded by the
 visible screen, scrolls inside, and opens at its top."""
 
 import json
+from datetime import datetime, timedelta, timezone
 
 from conftest import FakeGitHub, connected
 
@@ -121,7 +122,7 @@ def test_a_long_card_on_the_desk_reads_from_its_first_word_and_the_page_scrolls(
     desk = {"version": 1, "decisions": [
         {"id": "big", "weight": 1, "order": 0, "kind": "decide", "for": "gur", "minutes": 2, "title": "A long choice",
          "why": body, "options": ["Yes", "No"]}],
-        "updates": [{"id": "lu", "at": "2026-12-17T10:00:00Z", "weight": 1, "by": "Claude", "title": "A long update", "body": body}]}
+        "updates": [{"id": "lu", "at": (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"), "weight": 1, "by": "Claude", "title": "A long update", "body": body}]}
     gh = FakeGitHub(text=json.dumps(board("short")), files={"desk.json": json.dumps(desk)})
     pg = pages.open(storage=connected("gur", api=gh.base))
     pg.wait_for_function("() => !!window.__desk && window.__desk.desk.loaded && window.__desk.state.loaded")

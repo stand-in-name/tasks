@@ -291,7 +291,3 @@ html, body { overscroll-behavior-y: contain; }
 @media (prefers-reduced-motion: reduce) { .pull.busy .pull-arrow { animation: none; } }
 
 /* The keeper's queue (Gur, 14 Dec): 24 hourly bars; an hour with no pass is a gap, never a zero. */
-.dash-qbars { display: flex; align-items: flex-end; gap: 2px; height: 44px; margin: 10px 0 0; }
-.dash-qbars i { flex: 1; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 2px; }
-.dash-qbars i.gap { background: none; border-bottom: 1px dashed var(--stale); height: 0; min-height: 0; }
-.dash-qfull .dash-qbars i:not(.gap) { background: var(--flag); }
