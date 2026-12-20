@@ -114,14 +114,18 @@ const nameOf = (id) => cap(id);
 const ROLES = {
   worker: ['A worker', ''],
   checker: ['A checker', 'judging a result it did not write'],
-  dispatcher: ['The dispatcher', 'handing out the work that is ready'],
   strategist: ['The strategist', 'planning the stage and its bets'],
-  keeper: ['The keeper', 'working on how the organization itself works'],
+  'fixing-a-fault': ['The update loop', 'changing a method after a fault'],
+  'writing-methods': ['A method writer', 'writing or changing a method'],
+  'test-arm': ['A blind test', 'running a method on a case'],
+  'test-judge': ['A blind judge', 'judging two runs of a test'],
+  messenger: ['The messenger', 'writing what reaches you in the app'],
+  librarian: ['The librarian', 'tidying one home of the record'],
+  'source-reader': ['The source reader', 'reading your sources'],
+  'roadmap-review': ['The roadmap review', 'checking the stages and their dates'],
   member: ['A member', 'filing what a founder said'],
   reader: ['A reader', 'judging a change of plan'],
-  diagnosis: ['A diagnosis', 'looking into why a score is short of its target'],
   researcher: ['The researcher', 'looking something up on the web'],
-  dreaming: ['The night review', 'looking back over the day for faults nobody filed'],
 };
 
 // The pass: the router marks each one's start and end in the copy (status.json `pass`). A pass started and not
@@ -301,7 +305,7 @@ function lossOf(st, now) {
 // today and yesterday, the share of the organization's steps on actual work and
 // on itself, with the overhead's parts. An estimate by steps, never tokens; the
 // rules of what counts as which are in one page a founder can correct.
-const RULES_URL = 'https://github.com/stand-in-name/start-up/blob/main/org/engine/work-or-overhead.md';
+const RULES_URL = 'https://github.com/stand-in-name/start-up/blob/main/engine/work-or-overhead.md';
 const pctOf = (n, of) => `${Math.min(100, Math.max(0, Math.round((100 * (+n || 0)) / of)))}%`;
 function efficiencyOf(state, now) {
   if (!('efficiency' in state)) return { line: 'Work against overhead: not counted yet.', days: [] };
@@ -326,40 +330,6 @@ function efficiencyOf(state, now) {
     });
   }
   return { line: '', days };
-}
-
-// The keeper's queue (Gur, 14 Dec: "add a visual of the queue to the dashboard"): what waits for the keeper, its
-// oldest wait, and 24 hourly bars, from the pass's `state.keeper_queue` (start-up's engine/keeperq.py). An hour with
-// no pass is a gap, never a zero.
-function queueOf(state, now) {
-  const q = bag(state.keeper_queue);
-  if (!('soft' in q)) return null;
-  const soft = +q.soft || 0;
-  const founders = +q.founders || 0;
-  const oh = q.oldest_hours == null ? null : +q.oldest_hours;
-  const oldest = oh == null ? '' : oh < 1 ? 'under an hour' : oh < 48 ? `${Math.floor(oh)} hours` : `${Math.floor(oh / 24)} days`;
-  const have = new Map(arr(q.history).filter((x) => Array.isArray(x) && x.length === 2).map(([hr, n]) => [String(hr), +n || 0]));
-  const last = arr(q.history).length ? String(arr(q.history).slice(-1)[0][0]) : '';
-  const bars = [];
-  const lastMs = Date.parse(`${last}:00:00Z`);
-  if (!Number.isNaN(lastMs)) {
-    const top = Math.max(1, ...have.values());
-    for (let i = 23; i >= 0; i -= 1) {
-      const key = new Date(lastMs - i * 3600000).toISOString().slice(0, 13);
-      bars.push(have.has(key) ? { pct: Math.max(4, Math.round((have.get(key) / top) * 100)), n: have.get(key) } : null);
-    }
-  }
-  return {
-    total: soft + founders,
-    soft,
-    founders,
-    oldest,
-    full: !!q.full,
-    fullSince: q.full_since ? when(q.full_since, now) : '',
-    perHour: +q.per_hour || 0,
-    clearHours: q.clear_hours == null ? null : +q.clear_hours,
-    bars,
-  };
 }
 
 export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}) {
@@ -401,7 +371,6 @@ export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}
 
   const place = bag(state.done_in_his_place);
   return {
-    queue: queueOf(state, now),
     none: !f.status,
     health: health(f, now),
     asOf: (() => { const b = israelMs(bag(st.fresh).built_at); return !Number.isNaN(b) && now - b >= OLD_MIN * MIN ? when(bag(st.fresh).built_at, now) : ''; })(),
@@ -513,25 +482,6 @@ export function renderDash(h, m) {
       ]));
     }
     kids.push(band('Where it is heading', m.bets.length ? `${many(m.bets.length, 'open bet')} on the direction` : ''), h('section', { class: 'dash-box', id: 'dash-heading' }, box));
-  }
-
-  // 4b. The keeper's queue: how many faults wait for it, and its last 24 hours.
-  if (m.queue) {
-    const q = m.queue;
-    const box = [h('p', {}, [
-      h('b', { text: `${many(q.total, 'fault')} waiting` }),
-      q.founders ? ` · ${q.founders} of them your own dings` : '',
-      q.oldest ? ` · the oldest has waited ${q.oldest}` : '',
-    ])];
-    box.push(h('p', { class: 'dash-sub', text: `It takes ${q.perHour} an hour${q.clearHours != null ? `, so about ${Math.round(q.clearHours)} hours to clear with none new` : ''}.` }));
-    if (q.bars.length) {
-      box.push(h('div', { class: 'dash-qbars', 'aria-label': 'Faults waiting, each hour of the last 24' }, q.bars.map((b) => (b
-        ? h('i', { style: `height:${b.pct}%`, title: `${b.n}` })
-        : h('i', { class: 'gap' })))));
-      box.push(h('div', { class: 'dash-ends' }, [h('span', { text: '24 hours ago' }), h('span', { text: 'now' })]));
-    }
-    kids.push(band("The keeper's queue", q.full ? `full${q.fullSince ? ` since ${q.fullSince}` : ''}` : 'keeping up'),
-      h('section', { class: `dash-box${q.full ? ' dash-qfull' : ''}`, id: 'dash-queue' }, box));
   }
 
   // 5. What it did without asking.
