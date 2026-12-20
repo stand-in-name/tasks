@@ -150,6 +150,7 @@ tests/      suite.js    logic, storage and sync checks, run in the browser
             test_cli.py, test_people_cli.py  the command-line tools
             test_desk.py, test_push.py       the Desk and its notifications
             test_dashboard.py                the Desk's Dashboard tab
+            test_long_sheets.py              a text longer than the screen reads from its first word
 ```
 
 ## The Desk and notifications
