@@ -427,6 +427,36 @@ export function linkLabel(url) {
   return `Open ${u.hostname.replace(/^www\./, '')}`;
 }
 
+// What a card asks him to judge or open is a button on its face, never only under
+// "More" (Gal, 14 Dec 2026, d-261214-10; g-261220-gur-28): its `links`
+// ([{label, url}], as a step's), or when it has none its `where`, when that is an
+// https address or a file's path in the start-up repo. Any other `where` is words.
+const ORG_FILES = 'https://github.com/stand-in-name/start-up/blob/main/';
+export const URL_IN_TEXT = /https:\/\/[^\s<>"')\]]+/g;
+// An address as it opens today: no full stop caught at its end, and none of the
+// `org/` folder, which became the repo itself on 19 Dec, so old cards still open.
+export function liveUrl(url) {
+  const u = String(url).trim().replace(/[.,;:!?]+$/, '');
+  return u.startsWith(`${ORG_FILES}org/`) ? ORG_FILES + u.slice(ORG_FILES.length + 4) : u;
+}
+export function pageOf(where) {
+  const w = String(where || '').trim();
+  if (/^https:\/\/[^\s<>"')\]]+$/.test(w)) return liveUrl(w);
+  const path = w.replace(/^org\//, ''); // a path from before 19 Dec, when the organization's folder became the repo
+  if (/^[\w.-]+(\/[\w.-]+)+\.[a-z0-9]+$/i.test(path) && !path.split('/').some((x) => /^\.+$/.test(x))) return ORG_FILES + path;
+  return null;
+}
+export function faceLinks(item) {
+  const out = [];
+  for (const l of Array.isArray(item && item.links) ? item.links : []) {
+    const url = l && typeof l.url === 'string' ? liveUrl(l.url) : '';
+    if (!/^https:\/\/[^\s<>"']+$/.test(url) || out.some((x) => x.url === url)) continue;
+    out.push({ url, label: (typeof l.label === 'string' && l.label.trim()) || 'Open the page' });
+  }
+  const page = out.length ? null : pageOf(item && item.where);
+  return page ? [{ url: page, label: 'Open the page' }] : out;
+}
+
 const safeUrl = (v) => typeof v === 'string' && /^https?:\/\//.test(v.trim()) ? v.trim() : null;
 
 export function stepView(task) {

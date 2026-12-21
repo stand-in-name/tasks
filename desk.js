@@ -19,7 +19,7 @@ import { GitHubStore, LocalStore } from './store.js';
 import { Sync } from './sync.js';
 import { createPush, deviceName } from './push.js';
 import { STATUS_PATH, STATUS_CODEC, dashModel, renderDash } from './dash.js';
-import { itemKind, plainText, blocksWork } from './logic.js';
+import { itemKind, plainText, blocksWork, faceLinks, pageOf, liveUrl, URL_IN_TEXT } from './logic.js';
 import { BUILD } from './version.js';
 
 const DESK_PATH = 'desk.json';
@@ -347,25 +347,38 @@ function boot() {
     return e;
   }
 
-  // Whether a text already holds this address, so it is not shown twice.
-  function hasUrl(text, url) {
-    const norm = (u) => String(u || '').trim().replace(/[.,;:!?]+$/, '').replace(/\/+$/, '');
-    return !!text && !!url && String(text).includes(norm(url));
+  // Whether a text already holds this address (or these words), so it is not shown twice.
+  function holds(text, what) {
+    const t = String(text || '');
+    return /^https:/.test(what) ? (t.match(URL_IN_TEXT) || []).some((u) => liveUrl(u) === what) : t.includes(what);
   }
-  // A card's `where` as a page to open: an https address, else nothing.
-  function pageOf(where) {
-    const m = /^\s*(https:\/\/[^\s<>"')\]]+)\s*$/.exec(String(where || ''));
-    return m ? m[1].replace(/[.,;:!?]+$/, '') : null;
+  // An item's pages as buttons on its face, but not one its visible words already link.
+  function faceRow(item, visible) {
+    const links = faceLinks(item).filter((l) => !holds(visible, l.url));
+    const row = links.length ? h('div', { class: 'desk-links' }, links.map((l) => h('a', { class: 'desk-open', dir: 'auto', href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label }))) : null;
+    return { row, links };
+  }
+  // `where` when it is not a button: words, or a page beside the item's own links.
+  function whereLine(item, links, texts) {
+    const w = String(item.where || '').trim();
+    const page = pageOf(w);
+    if (!w || links.some((l) => l.url === page) || texts.some((t) => holds(t, page || w))) return null;
+    return h('p', { class: 'muted' }, ['Where: ', ...(page ? [h('a', { href: page, target: '_blank', rel: 'noopener noreferrer', text: w.replace(/^https:\/\//, '') })] : linked(w))]);
   }
 
-  // Text with its https links made tappable. Everything else stays text.
-  function linked(text) {
+  // Text with its https links made tappable. Everything else stays text. An address
+  // that is one of the face's buttons (`links`) is named, not linked again (Gal, 14
+  // Dec: "you put the same link twice").
+  function linked(value, links) {
+    const text = String(value);
     const out = [];
     let last = 0;
-    for (const m of String(text).matchAll(/https:\/\/[^\s<>"')\]]+/g)) {
-      const url = m[0].replace(/[.,;:!?]+$/, '');
-      out.push(text.slice(last, m.index), h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: url.replace(/^https:\/\//, '') }));
-      last = m.index + url.length;
+    for (const m of text.matchAll(URL_IN_TEXT)) {
+      const raw = m[0].replace(/[.,;:!?]+$/, '');
+      const url = liveUrl(raw);
+      const button = (links || []).find((l) => l.url === url);
+      out.push(text.slice(last, m.index), button ? `“${button.label}” above` : h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: raw.replace(/^https:\/\//, '') }));
+      last = m.index + raw.length;
     }
     out.push(text.slice(last));
     return out;
@@ -712,18 +725,19 @@ function boot() {
     // reasons fold away under More.
     const what = d.change || d.why;
     if (what) kids.push(h('p', { class: 'desk-what', dir: 'auto' }, linked(what)));
-    // The page the card asks him to judge is one button on its face, and is never
+    // The pages the card asks him to judge are buttons on its face, and are never
     // repeated below (Gal, 14 Dec: "you put the same link twice").
-    const page = pageOf(d.where);
-    if (page && ![what, d.why, d.context].some((t) => hasUrl(t, page))) kids.push(h('p', {}, [h('a', { class: 'desk-open', href: page, target: '_blank', rel: 'noopener noreferrer', text: 'Open the page' })]));
+    const face = faceRow(d, what);
+    if (face.row) kids.push(face.row);
     const more = [];
-    if (d.change && d.why) more.push(h('p', { dir: 'auto' }, linked(d.why)));
+    if (d.change && d.why) more.push(h('p', { dir: 'auto' }, linked(d.why, face.links)));
     const facts = [];
     if (d.ifNothing) facts.push(h('dt', { text: 'If you do nothing' }), h('dd', { dir: 'auto', text: d.ifNothing }));
     if (d.lean) facts.push(h('dt', { text: 'Claude recommends' }), h('dd', { dir: 'auto', text: d.lean }));
     if (facts.length) more.push(h('dl', { class: 'desk-facts' }, facts));
-    if (d.context) more.push(h('p', { dir: 'auto' }, linked(d.context)));
-    if (d.where && !page && ![d.change, d.why, d.context].some((t) => hasUrl(t, d.where))) more.push(h('p', { class: 'muted' }, linked(`Where: ${d.where}`)));
+    if (d.context && !face.links.some((l) => l.url === pageOf(d.context))) more.push(h('p', { dir: 'auto' }, linked(d.context, face.links)));
+    const where = whereLine(d, face.links, [d.change, d.why, d.context]);
+    if (where) more.push(where);
     kids.push(...othersAnswers(d, who));
     if (mode === 'coming') {
       if (more.length) kids.push(h('details', { class: 'desk-more' }, [h('summary', { text: 'More' }), ...more]));
@@ -866,6 +880,7 @@ function boot() {
   function upCard(x, u, who, markRead) {
     const w = x.weight || 3;
     const isRead = !!u.read[x.id];
+    const face = faceRow(x, x.body);
     return h('article', { class: `desk-up w${w}${isRead ? ' read' : ''}${x.alarm ? ' alarm' : ''}`, 'data-id': x.id }, [
       h('div', { class: 'desk-meta' }, [
         h('span', { class: 'kind', text: x.alarm ? 'Alarm' : WU[w] }),
@@ -873,7 +888,8 @@ function boot() {
       ]),
       titled(x.title || '', x.at),
       x.body && bodyView(x.body),
-      x.where && !hasUrl(x.body, x.where) && h('p', { class: 'muted' }, linked(`Where: ${x.where}`)),
+      face.row,
+      whereLine(x, face.links, [x.body]),
       who && h('button', { type: 'button', class: 'desk-mark', text: isRead ? 'Mark unread' : 'Mark read', onclick: () => markRead([x.id], !isRead) }),
     ]);
   }

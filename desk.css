@@ -277,6 +277,13 @@ body[data-desk] { padding-bottom: calc(40px + var(--safe-b)); }
 .dash-days i.short { background: var(--flag); opacity: .75; }
 .dash-pillar + .dash-sub { margin-top: 2px; }
 .desk-open { font-size: 15px; font-weight: 600; color: var(--accent); }
+/* A card's pages, as buttons under its first line. Tinted with an arrow, so they don't read as answers (outlined). */
+.desk-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.desk-links .desk-open {
+  display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; box-sizing: border-box; padding: 6px 14px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg)); border-radius: var(--radius); text-decoration: none; overflow-wrap: anywhere;
+}
+.desk-links .desk-open::after { content: "↗"; margin-inline-start: 8px; opacity: .85; }
 #desk-older-read { margin-top: 8px; padding: 0; min-height: 32px; text-decoration: underline; }
 .desk-push-last { font-size: 13.5px; color: var(--muted); }
 

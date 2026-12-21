@@ -465,3 +465,49 @@ def test_a_cards_page_is_one_button_on_its_face_and_no_address_shows_twice(pages
     pg.click("#list-updates")
     ud = pg.locator('[data-id="ud"]')
     assert ud.locator(f'a[href="{src}"]').count() == 1
+
+
+def test_what_a_card_asks_him_to_judge_is_a_button_on_its_face(pages):
+    # Gal, 14 Dec: "I still can't see the artifact in the app. I don't have a link to it."
+    # A card's or update's `links`, or without them its `where` (an address or a repo path),
+    # are buttons under its first line; the rest of the sources stay under More, once.
+    repo = "https://github.com/stand-in-name/start-up/blob/main/"
+    a, b = "https://claude.ai/artifact/abc", "https://example.org/plan"
+    base = {"weight": 1, "for": "both", "kind": "decide", "change": "Choose.", "options": ["Go"]}
+    desk = json.loads(json.dumps(DESK))
+    desk["decisions"] += [
+        {**base, "id": "two", "title": "Two links", "links": [{"label": "Open the plan", "url": a}, {"url": b}],
+         "where": "goals/g-1.md", "why": f"See {b}."},
+        {**base, "id": "path", "title": "A path", "where": "results/g-1/r-2/w1.md", "context": f"It is {repo}results/g-1/r-2/w1.md."},
+        {**base, "id": "old-path", "title": "An old path", "where": "org/goals/x.md"},
+        {**base, "id": "words", "title": "Words", "where": "Safe: code/health.py; commit 1"},
+        {**base, "id": "bad", "title": "Bad", "links": [{"label": "x", "url": "javascript:alert(1)"}, None, "y"], "where": "../../x/y.md"},
+        {**base, "id": "longer", "title": "Longer", "change": f"Choose by {a}def.", "where": a},
+        {**base, "id": "dead", "title": "Old address", "where": repo + "org/goals/x.md", "context": repo + "org/goals/x.md"},
+        {**base, "id": "odd", "title": "Odd", "where": 5, "context": {"a": 1}, "why": 7, "links": "x"}]
+    desk["updates"] += [{"id": "up", "at": ago(1), "weight": 2, "by": "Claude", "title": "Done", "body": "It is ready.", "where": "goals/g-1.md"}]
+    gh = FakeGitHub(text=json.dumps({"version": 1, "topics": [], "people": [], "nextNum": 1, "tasks": []}),
+                    files={"desk.json": json.dumps(desk)})
+    pg = open_desk(pages, gh, "gal")
+
+    def face(i):
+        row = pg.locator(f'[data-id="{i}"] .desk-links a')
+        assert all(row.nth(n).is_visible() and row.nth(n).bounding_box()["height"] >= 44 for n in range(row.count()))
+        return [(row.nth(n).text_content(), row.nth(n).get_attribute("href")) for n in range(row.count())]
+
+    assert face("two") == [("Open the plan", a), ("Open the page", b)]
+    two = pg.locator('[data-id="two"]')
+    assert two.locator(f'a[href="{b}"]').count() == 1 and "See “Open the page” above." in two.text_content()
+    assert two.locator(f'details a[href="{repo}goals/g-1.md"]').count() == 1  # the source, under More
+    assert face("path") == [("Open the page", repo + "results/g-1/r-2/w1.md")]
+    assert pg.locator('[data-id="path"] a').count() == 1
+    assert face("old-path") == [("Open the page", repo + "goals/x.md")]
+    assert face("words") == [] and "Where: Safe: code/health.py" in pg.text_content('[data-id="words"]')
+    assert face("bad") == [] and pg.locator('[data-id="bad"] a').count() == 0
+    assert face("longer") == [("Open the page", a)]
+    assert face("dead") == [("Open the page", repo + "goals/x.md")]  # org/ became the repo on 19 Dec
+    assert pg.locator('[data-id="dead"] a').count() == 1 and "above" not in pg.text_content('[data-id="dead"]')
+    assert face("odd") == []  # and the desk still shows
+    pg.click("#list-updates")
+    assert face("up") == [("Open the page", repo + "goals/g-1.md")]
+    assert pg.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
