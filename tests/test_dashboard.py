@@ -295,3 +295,52 @@ def test_a_quiet_org_shows_on_every_page(pages):
     pg.click("#list-decide")
     pg.wait_for_selector("#dlist")
     assert pg.query_selector(".desk-quiet") is None
+
+
+def searching(main_goal, gal=(), gur=()):
+    s = status_file()
+    s["status"]["state"]["health"]["main_goal"] = main_goal
+    s["status"]["waits"]["gal"]["main_goal"] = list(gal)
+    s["status"]["waits"]["gur"]["main_goal"] = list(gur)
+    return s
+
+
+def moving(**kw):
+    return dict({"built": True, "goals": ["g-1"], "last_step": il(9), "excused": False, "idle": False, "idle_hours": 0}, **kw)
+
+
+def test_the_search_shows_what_waits_on_whom_and_what_is_prepared(pages):
+    """Gal, 19 Dec: "it needs to be totally transparent to us that it's waiting, and to prepare everything it needs"."""
+    gal = {"goal": "g-1", "founder": "gal", "waits_on": "card:pick", "since": il(200), "prepared": "results/g-1/a/w1.md; results/g-1/b.md (the pack)",
+           "next_without_him": "the ovens are priced"}
+    gur = {"goal": "g-9", "founder": "gur", "waits_on": "g-3", "since": day(-2), "prepared": "a list of <b>names</b>", "next_without_him": "none"}
+    pg = open_dashboard(pages, fake(searching(moving(), gal=[gal], gur=[gur])))
+    rows = texts(pg, "#dash-search li")
+    assert len(rows) == 2
+    assert rows[0].startswith("Waits on you since") and "on your To do page" in rows[0]  # gur's own first
+    assert "Goal g-9" in rows[0] and "Prepared: a list of <b>names</b>" in rows[0] and "Meanwhile" not in rows[0]
+    assert rows[1].startswith("Waits on Gal since") and "on the Decide page" in rows[1]
+    assert "Find what a night shift costs a bakery" in rows[1] and "Meanwhile: the ovens are priced" in rows[1]
+    assert "b.md (the pack)" in rows[1]  # its words are kept beside its links
+    assert pg.eval_on_selector_all("#dash-search a", "els => els.map(e => e.href)") == [
+        "https://github.com/stand-in-name/start-up/blob/main/results/g-1/a/w1.md",
+        "https://github.com/stand-in-name/start-up/blob/main/results/g-1/b.md"]
+
+
+def test_the_search_says_when_it_last_moved_and_when_it_stands_still(pages):
+    pg = open_dashboard(pages, fake(searching(moving())))
+    said = pg.text_content("#dash-search")
+    assert "Last piece of work on the search: " in said and "No wait with its material ready is listed." in said
+    assert pg.query_selector("#dash-search .dash-still") is None
+    pg = open_dashboard(pages, fake(searching(moving(idle=True, idle_hours=5, last_step=il(0, days=-3)))))
+    assert pg.text_content("#dash-search .dash-still").startswith(f"Nothing has started on the search since {int(day(-3)[8:])} ")
+    pg = open_dashboard(pages, fake(searching(moving(excused=True), gal=[{"goal": "g-1", "waits_on": "card:pick", "prepared": "results/g-1/b.md"}])))
+    assert "1 thing waits on Gal" in pg.inner_text("body").replace("\n", " ")
+    assert "Every open part of the search waits on Gal." in pg.text_content("#dash-search")
+
+
+def test_no_search_section_when_the_count_is_missing_or_failed(pages):
+    """An older status, or a count that failed, never reads as "nothing waits"."""
+    for s in (status_file(), searching({"built": False, "error": "x"})):
+        pg = open_dashboard(pages, fake(s))
+        assert pg.query_selector("#dash-search") is None

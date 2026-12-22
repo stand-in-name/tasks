@@ -8,6 +8,8 @@
 // `status` is the organization's own status file as it stands; `plain` holds
 // the words behind the ids in it. Nothing is ever written from here.
 
+import { pageOf } from './logic.js';
+
 const bag = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const arr = (v) => (Array.isArray(v) ? v : []);
 
@@ -107,6 +109,47 @@ export function span(minutes) {
 const many = (n, one, more) => `${n} ${n === 1 ? one : more || `${one}s`}`;
 const cap = (s) => { const t = String(s || '').trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ''; };
 const nameOf = (id) => cap(id);
+
+// --- the search for a venture ----------------------------------------------------
+// The organization may wait for a founder on its main goal, but never unseen (Gal,
+// 19 Dec 2026, g-261219-gal-08): what waits, for whom, since when, what is prepared,
+// and what goes on meanwhile. `state.health.main_goal` and `waits.<founder>.main_goal`
+// are the organization's own count; nothing is worked out again here.
+function searchOf(st, plain, now, who) {
+  const m = bag(bag(bag(st.state).health).main_goal);
+  if (!m.built) return null; // an older status, or a count that failed: say nothing rather than "all is well"
+  const waits = [];
+  for (const [f, w] of Object.entries(bag(st.waits))) {
+    for (const x of arr(bag(w).main_goal)) {
+      if (!x || !x.goal) continue;
+      const words = (v) => (v && !/^(none|-)$/i.test(String(v).trim()) ? String(v).trim() : '');
+      const parts = words(x.prepared).split(/[,;]?\s+/).filter(Boolean);
+      const pages = parts.map(pageOf).filter(Boolean);
+      waits.push({
+        mine: f === who,
+        name: nameOf(f),
+        text: cap(plain.goals[x.goal]) || `Goal ${x.goal}`,
+        since: when(x.since, now),
+        where: String(x.waits_on || '').startsWith('card:') ? 'Decide' : 'To do',
+        pages, // each path or address in it opens
+        prepared: pages.length === parts.length ? '' : words(x.prepared), // and what else it says is shown whole
+        meanwhile: words(x.next_without_him),
+      });
+    }
+  }
+  waits.sort((a, b) => b.mine - a.mine);
+  const since = when(m.last_step, now);
+  const asked = [...new Set(waits.map((w) => (w.mine ? 'you' : w.name)))].join(' and ');
+  return {
+    still: !!m.idle,
+    asked,
+    // `idle_hours` leaves out hours a founder held, so what is said here is the time of the last step itself.
+    line: m.excused && asked ? `Every open part of the search waits on ${asked}.`
+      : m.idle && since ? `Nothing has started on the search since ${since}.`
+        : since ? `Last piece of work on the search: ${since}.` : 'No work on the search has started yet.',
+    waits,
+  };
+}
 
 // --- what the tab says -----------------------------------------------------------
 // Pure, so the tests can check every state without a browser clock.
@@ -375,6 +418,7 @@ export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}
     health: health(f, now),
     asOf: (() => { const b = israelMs(bag(st.fresh).built_at); return !Number.isNaN(b) && now - b >= OLD_MIN * MIN ? when(bag(st.fresh).built_at, now) : ''; })(),
     loss: lossOf(st, now),
+    search: f.status ? searchOf(st, plain, now, who) : null,
     stage: f.status ? stageOf(st, now) : null,
     bets: betsOf(st, plain, now),
     live,
@@ -453,6 +497,25 @@ export function renderDash(h, m) {
     ]));
   }
   kids.push(band('Doing now'), h('section', { class: 'dash-box', id: 'dash-doing' }, doing));
+
+  // 3b. The search for a venture, and what in it waits on a founder.
+  if (m.search) {
+    const s = m.search;
+    kids.push(band('The search', s.waits.length ? `${many(s.waits.length, 'thing')} ${s.waits.length === 1 ? 'waits' : 'wait'} on ${s.asked}` : ''),
+      h('section', { class: 'dash-box', id: 'dash-search' }, [
+        h('p', { class: s.still ? 'dash-still' : '', text: s.line }),
+        s.waits.length
+          ? h('ul', { class: 'dash-list' }, s.waits.map((w) => h('li', {}, [
+            h('b', { text: w.mine ? 'Waits on you' : `Waits on ${w.name}` }),
+            h('span', { class: 'muted', text: `${w.since ? ` since ${w.since}` : ''}, on ${w.mine ? 'your' : 'the'} ${w.where} page` }),
+            h('p', { dir: 'auto', text: w.text }),
+            w.pages.length ? h('p', { class: 'dash-sub' }, ['Prepared: ', ...w.pages.flatMap((u, i) => [i ? ', ' : null, h('a', { href: u, target: '_blank', rel: 'noopener noreferrer', text: w.pages.length > 1 ? `page ${i + 1}` : 'open it' })])]) : null,
+            w.prepared ? h('p', { class: 'dash-sub', dir: 'auto', text: `Prepared: ${w.prepared}` }) : null,
+            w.meanwhile ? h('p', { class: 'dash-sub', dir: 'auto', text: `Meanwhile: ${w.meanwhile}` }) : null,
+          ])))
+          : h('p', { class: 'dash-sub', text: 'No wait with its material ready is listed. What needs you is on To do and Decide.' }),
+      ]));
+  }
 
   // 4. Where it is heading.
   if (m.stage || m.bets.length) {
