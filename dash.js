@@ -4,7 +4,7 @@
 // pass copies there on every pass (the app's token reaches nothing else):
 //   { copied: { at, by },
 //     plain:  { bets: { <id>: { name, predicts, interim } }, goals: { <id>: "its intent" } },
-//     status: { fresh, state, waits, path, bets, replans, loss } }
+//     status: { fresh, state, waits, path, bets, replans, loss, way } }
 // `status` is the organization's own status file as it stands; `plain` holds
 // the words behind the ids in it. Nothing is ever written from here.
 
@@ -148,6 +148,49 @@ function searchOf(st, plain, now, who) {
       : m.idle && since ? `Nothing has started on the search since ${since}.`
         : since ? `Last piece of work on the search: ${since}.` : 'No work on the search has started yet.',
     waits,
+  };
+}
+
+// --- the weeks to the commitment ---------------------------------------------------
+// The top of the last page of weeks whose check passed, in its own words, and the
+// page itself behind it (both founders, 13 Dec 2026, L-261213-wayh and -wayg: "seen
+// as one weekly update and on the Org page"). Each Sunday morning brings a new one, so
+// from Sunday noon a page from before that day says so: its "this week" is another
+// week. After the commitment's day the section goes.
+const WAY_END = '2027-01-31';
+function lastSunday(now) { // the start of the last Sunday whose noon has passed, in Israel
+  for (let i = 0; i < 9; i += 1) {
+    const d = ilDay(now - i * DAY);
+    if (new Date(`${d}T00:00Z`).getUTCDay() === 0 && now >= israelMs(`${d}T12:00`)) return israelMs(d);
+  }
+  return NaN;
+}
+function weeksOf(st, now) {
+  const w = bag(st.way);
+  const text = typeof w.in_short === 'string' ? w.in_short.trim() : '';
+  if (w.built !== true || !text || ilDay(now) > WAY_END) return null; // no checked page yet, or an older status
+  const at = String(w.at || '').trim().replace(' ', 'T');
+  const lines = [];
+  for (const block of text.split(/\n\s*\n/)) {
+    let open = false; // a line break inside a paragraph is only the file's, but each founder's line is his own
+    for (const raw of block.split('\n')) {
+      const point = /^\s*[-*]\s+/.exec(raw);
+      const line = (point ? raw.slice(point[0].length) : raw).trim();
+      if (!line) continue;
+      if (open && !point && !/^\**(This week, )?(Gur|Gal)\b[^.]{0,20}:/.test(line)) lines[lines.length - 1].text += ` ${line}`;
+      else lines.push({ point: !!point, text: line });
+      open = true;
+    }
+  }
+  return {
+    at: when(at, now),
+    old: israelMs(at) < lastSunday(now),
+    page: pageOf(w.page),
+    lines: lines.map((l) => ({
+      point: l.point,
+      // **bold** as bold, `code` as its words; anything else stays text
+      parts: l.text.replace(/`/g, '').split(/\*\*(.+?)\*\*/).map((t, i) => ({ bold: i % 2 === 1, text: t })).filter((x) => x.text),
+    })),
   };
 }
 
@@ -419,6 +462,7 @@ export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}
     asOf: (() => { const b = israelMs(bag(st.fresh).built_at); return !Number.isNaN(b) && now - b >= OLD_MIN * MIN ? when(bag(st.fresh).built_at, now) : ''; })(),
     loss: lossOf(st, now),
     search: f.status ? searchOf(st, plain, now, who) : null,
+    weeks: weeksOf(st, now),
     stage: f.status ? stageOf(st, now) : null,
     bets: betsOf(st, plain, now),
     live,
@@ -515,6 +559,16 @@ export function renderDash(h, m) {
           ])))
           : h('p', { class: 'dash-sub', text: 'No wait with its material ready is listed. What needs you is on To do and Decide.' }),
       ]));
+  }
+
+  // 3c. The weeks to the commitment.
+  if (m.weeks) {
+    const w = m.weeks;
+    kids.push(band('The weeks to 31 Jan', w.at ? `as of ${w.at}` : ''), h('section', { class: 'dash-box', id: 'dash-weeks' }, [
+      w.old ? h('p', { class: 'dash-still', text: 'No newer page has passed its check, so “this week” here is an earlier one.' }) : null,
+      ...w.lines.map((l) => h('p', { class: l.point ? 'dash-point' : '', dir: 'auto' }, l.parts.map((x) => (x.bold ? h('b', { text: x.text }) : x.text)))),
+      w.page ? h('p', { class: 'dash-sub' }, [h('a', { href: w.page, target: '_blank', rel: 'noopener noreferrer', text: 'Open the whole page' })]) : null,
+    ]));
   }
 
   // 4. Where it is heading.

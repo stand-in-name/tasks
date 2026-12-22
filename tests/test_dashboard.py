@@ -344,3 +344,53 @@ def test_no_search_section_when_the_count_is_missing_or_failed(pages):
     for s in (status_file(), searching({"built": False, "error": "x"})):
         pg = open_dashboard(pages, fake(s))
         assert pg.query_selector("#dash-search") is None
+
+
+def weeks(**way):
+    s = status_file()
+    s["status"]["way"] = way
+    return s
+
+
+IN_SHORT = ("You commit on Sun 31 Jan. This week turns on\nthe ovens (`g-1`).\n\n**This week, Gur:** mark the list.\n"
+            "**This week, Gal:** price the oven.\n\n- <b>Dana</b> first\n- then Roy")
+
+
+def test_the_weeks_show_the_top_of_the_last_page_and_open_it(pages):
+    """Both, 13 Dec (L-261213-wayh, L-261213-wayg): the way page is seen on the Org page."""
+    pg = open_dashboard(pages, fake(weeks(built=True, page="results/g-7/r-1/w1.md", at=day(0) + " 00:01", in_short=IN_SHORT + " " + "x" * 400)))
+    assert texts(pg, "#dash-weeks p") == [
+        "You commit on Sun 31 Jan. This week turns on the ovens (g-1).", "This week, Gur: mark the list.",
+        "This week, Gal: price the oven.", "<b>Dana</b> first", "then Roy " + "x" * 400, "Open the whole page"]
+    assert texts(pg, "#dash-weeks b") == ["This week, Gur:", "This week, Gal:"]
+    assert len(pg.query_selector_all("#dash-weeks .dash-point")) == 2
+    assert pg.get_attribute("#dash-weeks a", "href") == "https://github.com/stand-in-name/start-up/blob/main/results/g-7/r-1/w1.md"
+    assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert "as of 00:01" in pg.inner_text("body") and pg.query_selector("#dash-weeks .dash-still") is None
+
+
+def test_a_page_of_weeks_older_than_its_sunday_says_so(pages):
+    pg = open_dashboard(pages, fake(weeks(built=True, page="results/g-7/r-1/w1.md", at=day(-9) + "T08:00+02:00", in_short="All is set.")))
+    assert "No newer page has passed its check" in pg.text_content("#dash-weeks .dash-still")
+
+
+def test_no_weeks_section_before_a_page_has_passed(pages):
+    for s in (status_file(), weeks(built=False, why="no checked page yet"), weeks(built=True, page="x", at="", in_short=""), weeks(built=True, in_short=["x"])):
+        pg = open_dashboard(pages, fake(s))
+        assert pg.query_selector("#dash-weeks") is None and pg.query_selector("#dash-heading") is not None
+
+
+def test_when_a_page_of_weeks_is_last_weeks_and_when_the_section_goes(pages):
+    """Sunday's page is due with them by 08:00; from noon an older one is said to be old, in Israel's time."""
+    pg = open_dashboard(pages, fake(status_file()))
+    said = pg.evaluate("""async () => {
+      const { dashModel } = await import('./dash.js');
+      const at = (page, now) => {
+        const w = dashModel({ status: { way: { built: true, page: 'a/b.md', at: page, in_short: 'You\\nGur: a\\n**Gal:** b\\n1. c' } } }, { now: Date.parse(now) }).weeks;
+        return w && [w.old, w.lines.length];
+      };
+      return [at('2026-12-24T18:00+02:00', '2026-12-27T11:59+02:00'), at('2026-12-24T18:00+02:00', '2026-12-27T12:00+02:00'),
+        at('2026-12-27 06:30', '2027-01-03T11:00+02:00'), at('2026-12-27 06:30', '2027-01-03T12:30+02:00'),
+        at('2027-01-31 06:30', '2027-01-31T23:59+02:00'), at('2027-01-31 06:30', '2027-02-01T00:00+02:00')];
+    }""")
+    assert said == [[False, 3], [True, 3], [False, 3], [True, 3], [False, 3], None]

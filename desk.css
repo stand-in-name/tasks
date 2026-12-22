@@ -206,6 +206,9 @@ body[data-desk] { padding-bottom: calc(40px + var(--safe-b)); }
 .dash-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 15px; }
 .dash-list li p { margin-top: 2px; overflow-wrap: anywhere; }
 .dash-still { color: var(--flag); font-weight: 600; }
+#dash-weeks p { overflow-wrap: anywhere; }
+.dash-point { padding-inline-start: 14px; position: relative; }
+.dash-point::before { content: "•"; position: absolute; inset-inline-start: 0; color: var(--muted); }
 .dash-times { font-weight: 650; }
 .dash-list.small { font-size: 14px; color: var(--muted); gap: 7px; }
 .dash-workings { margin-top: 20px; }
