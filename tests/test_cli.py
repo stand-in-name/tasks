@@ -471,3 +471,16 @@ def test_add_with_links_gives_the_steps_sheet_its_buttons_and_both_writers_keep_
     assert js == text
     r = run("--file", str(boardfile), "add", "Do: bad", "--link", "x=ftp://nope", check=False)
     assert r.returncode != 0
+
+
+def test_add_with_a_source_keeps_it_through_both_writers_and_other_changes(page, boardfile):
+    run("--file", str(boardfile), "add", "Do: scan it", "--source=-d1@5", env={"TASKS_ME": "gur"})
+    run("--file", str(boardfile), "add", "Do: no source", env={"TASKS_ME": "gur"})
+    ref = next(t for t in json.loads(boardfile.read_text(encoding="utf-8"))["tasks"] if t["text"] == "Do: scan it")["id"]
+    run("--file", str(boardfile), "flag", ref)
+    text = boardfile.read_text(encoding="utf-8")
+    tasks = {t["text"]: t for t in json.loads(text)["tasks"]}
+    assert tasks["Do: scan it"]["source"] == "-d1@5" and tasks["Do: scan it"]["state"] == "flagged"
+    assert "source" not in tasks["Do: no source"]
+    js = page.evaluate("async (t) => { const L = await import('/logic.js'); return L.serialize(L.deserialize(t)); }", text)
+    assert js == text

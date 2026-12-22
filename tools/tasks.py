@@ -816,6 +816,8 @@ def cmd_add(args, backend):
     links = parse_links(getattr(args, "link", None) or [])
     if links:
         m["task"]["links"] = links
+    if (getattr(args, "source", None) or "").strip():
+        m["task"]["source"] = args.source.strip()
     after = backend.update([m])
     added = next(t for t in after["tasks"] if t["id"] == m["task"]["id"])
     print(task_ref(after, added))
@@ -906,6 +908,7 @@ def build_parser():
     s.add_argument("--note")
     s.add_argument("--link", action="append", default=[], metavar="LABEL=URL",
                    help="a button on the task's sheet (repeatable): 'Open pull request 70=https://...'")
+    s.add_argument("--source", help="the id of what the task came from; tasks-data's clerk leaves out a second open one")
     s.set_defaults(fn=cmd_add)
 
     for name, fn, help_ in [("flag", cmd_flag, "mark as flagged"), ("wait", cmd_wait, "mark as waiting"),
