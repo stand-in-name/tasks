@@ -52,6 +52,8 @@ export function wasteModel(waste, off) {
     at: String(w.at || ''),
     answer,
     says: read ? String(w.says || '') : 'Too early for a verdict: it is read after 35 hours of running.',
+    // The ladders put some faults aside, and what no review takes comes back as work after three days (g-261223-gur-28, line 11).
+    caveat: c.times == null || w.verdict === 'none' ? '' : 'The first days look cheaper than they are: some faults are put aside, and can come back as work about three days later.',
     table: {
       rows: TABLE.map(([name, a, b]) => [name, share(a), share(b)]),
       rest: [['Messages, planning, reading', share('keeping')], ['Checks of bets', share('bets')], ['Can’t be placed', share('not placed')]],
@@ -81,6 +83,7 @@ export function renderWaste(h, m) {
   return h('section', { class: 'dash-box gr-card', id: 'dash-waste' }, [
     h('p', { class: 'gr-answer', text: m.answer }),
     m.says ? h('p', { class: 'dash-sub', id: 'dash-waste-says', text: m.says }) : null,
+    m.caveat ? h('p', { class: 'dash-sub', id: 'dash-waste-caveat', text: m.caveat }) : null,
     m.error ? h('p', { class: 'dash-sub', id: 'dash-waste-error', text: 'The last count failed, so this may be old.' }) : null,
     table,
     m.lines.length ? h('details', {}, [h('summary', { text: 'More' }), ...m.lines.map((l) => h('p', { class: 'dash-sub', text: l }))]) : null,
