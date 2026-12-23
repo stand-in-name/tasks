@@ -139,6 +139,7 @@ index.html  app.js      UI wiring; holds no rules of its own
             desk.js     Decide and Updates: decisions that wait for us, updates on what was done
             dash.js     Org: how the organization stands
             graphs.js   the health graphs on Org
+            waste.js    what it used since the switch-on, on Org
             version.js  this build, shown in ⚙ and recorded per device in builds.json
 version.json            the build GitHub Pages serves now
             push.js     turns this device's notifications on and off

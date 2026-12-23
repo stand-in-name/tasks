@@ -453,6 +453,48 @@ def test_the_graphs_answer_in_words(pages):
     assert pg.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
 
 
+def used(**more):
+    c = {"used": 2945, "worth": 633, "against": 1751, "times": 2.77, "runs": 2214, "nothing": 0.075,
+         "rows": {"founders, waiting": {"usd": 741}, "founders, new": {"usd": 582}, "venture, waiting": {"usd": 37}, "venture, new": {"usd": 75},
+                  "own, waiting": {"usd": 302}, "own, new": {"usd": 897}, "keeping": {"usd": 286}, "bets": {"usd": 20}, "not placed": {"usd": 4}},
+         "own_new_by_kind": {"fix": 568, "method review": 195}, "runs_by_rung": {"1": 1070, "2": 908}, "steps_by_rung": {"1": 3843, "2": 5265}}
+    return {"built": True, "at": il(0), "ran": 12.4, "now": c, "first": c, "gal": {"times": 2.8, "nothing": 0.075, "own_new": 0.3}, **more}
+
+
+def with_waste(w):
+    return with_trends(lambda st: st["status"].update(waste=w))
+
+
+def test_use_since_the_switch_on(pages):
+    pg = open_dashboard(pages, fake(with_waste(used(ran=40, verdict="no better", says="The way it chooses what to run is still the trouble."))))
+    card = pg.text_content("#dash-waste")
+    assert texts(pg, "#dash-waste .gr-answer")[0].startswith("In its first 29 hours of running it used about $1,751 on what was waiting")
+    assert "worth about $633, so that is 2.8 times. In Gal’s 29 hours it was 2.8." in card and "still the trouble" in card
+    assert pg.eval_on_selector_all("#dash-waste tbody tr:nth-child(3) td", "els => els.map(e => e.textContent)") == ["10%", "30%"]
+    assert not pg.is_visible("#dash-waste details p")
+    pg.click("#dash-waste summary")
+    assert "messages, planning and reading, up to $10 an hour" in card and "All of it in those 29 hours" in card
+    assert "repairs to itself $568" in card and "7.5% of the work" in card and pg.is_visible("#dash-waste details p")
+    assert pg.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_use_says_when_it_is_too_early_or_broken(pages):
+    pg = open_dashboard(pages, fake(with_waste(used(error="2026-12-24T09:00 KeyError: 'x'"))))
+    card = pg.text_content("#dash-waste")
+    assert "In 12 hours of running" in card and "Too early for a verdict" in card and "The last count failed" in card
+    assert "KeyError" not in card
+    for w, said in ((used(ran=40, verdict="none", says="No verdict: 9% of the use couldn't be placed."), "Too much of it can’t be placed"),
+                    ({"built": False, "error": "x"}, "could not begin")):
+        pg = open_dashboard(pages, fake(with_waste(w)))
+        card = pg.text_content("#dash-waste")
+        assert said in card and "2.8" not in card
+    none = used()
+    none["now"]["times"], none["now"]["worth"] = None, 0
+    assert "Nothing was waiting at the start" in open_dashboard(pages, fake(with_waste(none))).text_content("#dash-waste .gr-answer")
+    pg = open_dashboard(pages, fake(with_trends()))
+    assert pg.query_selector("#dash-waste") is None  # nothing counted, nothing shown
+
+
 def test_what_the_goals_used(pages):
     pg = open_dashboard(pages, fake(with_trends()))
     card = pg.text_content("#gr-goals")

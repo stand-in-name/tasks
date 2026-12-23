@@ -4,12 +4,13 @@
 // pass copies there on every pass (the app's token reaches nothing else):
 //   { copied: { at, by },
 //     plain:  { bets: { <id>: { name, predicts, interim } }, goals: { <id>: "its intent" } },
-//     status: { fresh, state, waits, path, bets, replans, loss, way, now, trends } }
+//     status: { fresh, state, waits, path, bets, replans, loss, way, now, trends, waste } }
 // `status` is the organization's own status file as it stands; `plain` holds
 // the words behind the ids in it. Nothing is ever written from here.
 
 import { pageOf } from './logic.js';
 import { graphsModel, offOf, renderGraphs } from './graphs.js';
+import { renderWaste, wasteModel } from './waste.js';
 
 const bag = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -484,6 +485,8 @@ export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}
   } catch {
     graphsError = 'The graphs’ numbers can’t be read right now.';
   }
+  let waste = null;
+  try { waste = wasteModel(st.waste, off); } catch { /* the rest of the page stands */ }
   const hl = health(f, now);
   if (graphs && (off || hl.level === 'green' || hl.level === 'amber')) hl.more = graphs.sentence;
   if (graphs && graphs.grown && hl.level === 'green') hl.level = 'amber'; // never a ring (Gur, 19 Dec)
@@ -496,6 +499,8 @@ export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}
     graphs,
     graphsError,
     graphsAt: graphs && graphs.stale ? when(graphs.at, now) : '',
+    waste,
+    wasteAt: waste && waste.at ? when(waste.at, now) : '',
     queueNow: bag(nowBlock.faults),
     working,
     late,
@@ -569,6 +574,9 @@ export function renderDash(h, m) {
     kids.push(band('Its health, over 7 days', m.graphsAt ? `as of ${m.graphsAt}` : ''),
       problem ? h('p', { class: 'dash-sub', id: 'dash-graphs-problem', text: problem }) : null, drawn);
   }
+
+  // 1c. Its use since it was switched on (Gur, 23 Dec 2026, L-261223-ld34).
+  if (m.waste) kids.push(band('Since it was switched on', m.wasteAt ? `as of ${m.wasteAt}` : ''), renderWaste(h, m.waste));
 
   // 2. How it scores: the loss's three measures, never summed.
   if (m.loss.pillars.length) {
