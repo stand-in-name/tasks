@@ -483,7 +483,7 @@ def test_use_says_when_it_is_too_early_or_broken(pages):
     card = pg.text_content("#dash-waste")
     assert "In 12 hours of running" in card and "Too early for a verdict" in card and "The last count failed" in card
     assert "KeyError" not in card
-    assert "come back as work about three days later" in pg.text_content("#dash-waste-caveat")
+    assert "come back as work three to seven days later" in pg.text_content("#dash-waste-caveat")
     for w, said in ((used(ran=40, verdict="none", says="No verdict: 9% of the use couldn't be placed."), "Too much of it can’t be placed"),
                     ({"built": False, "error": "x"}, "could not begin")):
         pg = open_dashboard(pages, fake(with_waste(w)))

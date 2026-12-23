@@ -52,8 +52,8 @@ export function wasteModel(waste, off) {
     at: String(w.at || ''),
     answer,
     says: read ? String(w.says || '') : 'Too early for a verdict: it is read after 35 hours of running.',
-    // The ladders put some faults aside, and what no review takes comes back as work after three days (g-261223-gur-28, line 11).
-    caveat: c.times == null || w.verdict === 'none' ? '' : 'The first days look cheaper than they are: some faults are put aside, and can come back as work about three days later.',
+    // The ladders put some faults aside, and what no review takes comes back as work after three to seven days (g-261223-gur-28, line 11).
+    caveat: c.times == null || w.verdict === 'none' ? '' : 'The first days can look cheaper than they are: some faults are put aside, and can come back as work three to seven days later.',
     table: {
       rows: TABLE.map(([name, a, b]) => [name, share(a), share(b)]),
       rest: [['Messages, planning, reading', share('keeping')], ['Checks of bets', share('bets')], ['Can’t be placed', share('not placed')]],
