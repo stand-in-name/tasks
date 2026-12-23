@@ -394,3 +394,150 @@ def test_when_a_page_of_weeks_is_last_weeks_and_when_the_section_goes(pages):
         at('2027-01-31 06:30', '2027-01-31T23:59+02:00'), at('2027-01-31 06:30', '2027-02-01T00:00+02:00')];
     }""")
     assert said == [[False, 3], [True, 3], [False, 3], [True, 3], [False, 3], None]
+
+
+# --- the health graphs (graphs.js; Gur, 23 Dec 2026, L-261223-hg01) ---
+
+
+def trends(now=None):
+    """As start-up's engine/trends.py writes it: seven days, the last one today."""
+    row = lambda i: {"came_in": 10 + i, "closed": 12, "runs": 100, "steps": 200, "venture_steps": 8, "changes": {"T2": 3},
+                     "rungs": {"1": 50, "2": 30, "3": 15, "0": 5}, "fixes": 4, "fixes_back": 1 if i == 6 else 0,
+                     "fixes_by_rung": {"1": [4, 1 if i == 6 else 0]},
+                     "steps_by_kind": {"checker": 120, "worker": 40, "test-arm": 20, "test-judge": 10, "landing": 6, "librarian": 4}}
+    hours = {il(60 * k)[:13]: 40 + k for k in range(0, 40)}  # one closed an hour: 40 open now
+    return {"built": True, "at": il(4), "days": {day(-i): row(i) for i in range(7)}, "open_by_hour": hours,
+            "runs_3h": {il(60 * k)[:13]: {"1": 5, "2": 3, "3": 1} for k in range(0, 40, 3)},
+            "closed_total": 80, "landed": {}, "fixed_no_record": 9, "pauses": []}
+
+
+def with_trends(change=None):
+    st = status_file()
+    st["status"]["trends"] = trends()
+    st["status"]["now"] = {"faults": {"waiting": 40, "waiting_no_fix": 30, "waiting_fix_tried": 10, "oldest_waiting": il(0, days=-3)},
+                           "goals": [{"goal": f"g-{i}", "title": f"goal number {i}", "track": "venture" if i == 1 else "organization"} for i in range(1, 8)]}
+    if change:
+        change(st)
+    return st
+
+
+def test_the_graphs_answer_in_words(pages):
+    pg = open_dashboard(pages, fake(with_trends()))
+    answers = texts(pg, ".gr-answer")
+    assert answers[0] == "40 open now, down from 64 a day before"
+    assert answers[1] == "Today yes: 10 came in, 12 were closed"
+    assert answers[2] == "Yes. 100 runs today: 50% on rung 1, 30% on 2, 15% on 3"
+    assert answers[3] == "4% of the work today"
+    assert answers[4] == "1 of the 28 that went in these 7 days came back"
+    assert answers[5] == "Checkers, with 60% of the steps of these 7 days"
+    assert "The fault queue is shrinking: 40 open" in pg.text_content(".dash-health summary")
+    assert "4% of today’s work reached the venture." in pg.text_content(".dash-health summary")
+    assert "standing in for tokens" in pg.text_content("#gr-usage") and "9 more were closed as fixed with no record" in pg.text_content("#gr-fixes")
+    # The numbers behind each one, on a tap.
+    assert not pg.is_visible("#gr-flow table")
+    pg.click("#gr-flow summary")
+    assert pg.is_visible("#gr-flow table") and len(texts(pg, "#gr-flow tbody tr")) == 7
+    assert "no fix has started on 30, and one was tried on 10" in pg.text_content("#gr-queue")
+    # Gal's work against overhead is a tap under the venture's graph, once.
+    assert pg.eval_on_selector_all("#dash-efficiency", "els => els.length") == 1
+    assert pg.query_selector("#gr-venture #dash-efficiency") is not None
+    # The goals being worked, five and the rest on a tap.
+    assert texts(pg, "#dash-goals li")[0] == "Find what a night shift costs a bakeryventure" and len(texts(pg, "#dash-goals li")) == 5
+    assert pg.text_content("#dash-goals-more summary") == "and 2 more"
+    assert pg.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_the_pie_keeps_its_colours(pages):
+    def swap(st):
+        for r in st["status"]["trends"]["days"].values():
+            r["steps_by_kind"] = {"worker": 120, "checker": 40, "somebody-new": 5}
+    a = open_dashboard(pages, fake(with_trends()))
+    b = open_dashboard(pages, fake(with_trends(swap)))
+    key = lambda pg: dict(zip([t.rsplit(" ", 1)[0] for t in texts(pg, ".gr-pie li")],
+                              pg.eval_on_selector_all(".gr-pie .gr-key", "els => els.map(e => e.className)")))
+    assert key(a)["Checkers"] == key(b)["Checkers"] and key(a)["Workers"] == key(b)["Workers"]
+    assert "Somebody new" in b.text_content("#gr-usage table") and "All others" in key(b)
+
+
+def test_what_was_not_counted_is_never_zero(pages):
+    def gone(st):
+        t = st["status"]["trends"]
+        del t["days"][day(-3)]
+        t["days"][day(-4)]["closed"] = None
+    pg = open_dashboard(pages, fake(with_trends(gone)))
+    rows = pg.eval_on_selector_all("#gr-flow tbody tr", "els => els.map(e => [...e.children].map(c => c.textContent))")
+    assert rows[3][1:] == ["not counted", "not counted"] and rows[2][1:] == ["14", "not counted"]
+    # No history yet: the page as it was, with no graphs.
+    old = open_dashboard(pages, fake(status_file()))
+    assert old.query_selector("#dash-graphs") is None and old.query_selector("#dash-efficiency") is not None
+    # A count that failed says how old the graphs are.
+    def failed(st):
+        st["status"]["trends"].update(at=il(200), error="trends: KeyError")
+    assert "as of" in open_dashboard(pages, fake(with_trends(failed))).inner_text(".dash")
+
+
+def test_numbers_that_do_not_read_never_take_the_page_down(pages):
+    for key, bad in (("at", "soon"), ("open_by_hour", {"x": 3, il(5)[:13]: "many"}), ("runs_3h", {"x": 1}), ("days", {day(0): {"steps_by_kind": {"constructor": 3}}}),
+                     ("days", {day(0): 7}), ("pauses", [None, {"from": "x"}]), ("off", {"why": "no time"}), ("open_by_hour", [])):
+        def change(st, key=key, bad=bad):
+            st["status"]["trends"][key] = bad
+        pg = open_dashboard(pages, fake(with_trends(change)))
+        assert pg.query_selector("#dash-doing") is not None, key
+        assert "NaN" not in pg.inner_text(".dash") and "native code" not in pg.inner_text(".dash"), key
+    def none(st):
+        st["status"]["trends"] = {"built": False, "error": "trends: JSONDecodeError"}
+    pg = open_dashboard(pages, fake(with_trends(none)))
+    assert "could not count" in pg.text_content("#dash-graphs-problem") and pg.query_selector("#dash-efficiency") is not None
+
+
+def test_graphs_nobody_renewed_claim_nothing_about_now(pages):
+    def dead(st):
+        t = st["status"]["trends"]
+        st["status"]["fresh"]["built_at"] = t["at"] = il(600)
+        t["open_by_hour"] = {k: v for i, (k, v) in enumerate(t["open_by_hour"].items()) if i >= 10}
+    pg = open_dashboard(pages, fake(with_trends(dead)))
+    answers = texts(pg, ".gr-answer")
+    assert answers[0].startswith("50 open at the last count") and answers[2].startswith("Not known since the last count.")
+    assert "as of" in pg.inner_text(".dash").lower()
+
+
+def test_a_queue_that_grows_for_six_hours_turns_the_card_amber(pages):
+    def grow(st):
+        st["status"]["trends"]["open_by_hour"] = {il(60 * k)[:13]: 90 - k for k in range(0, 40)}
+    pg = open_dashboard(pages, fake(with_trends(grow)))
+    assert pg.get_attribute(".dash-health", "data-level") == "amber"
+    assert "growing, for 6 hours now: 90 open, up from 66" in pg.text_content(".dash-health summary")
+
+    def gap(st):  # the same growth with hours nobody counted in it says nothing about six hours
+        h = {il(60 * k)[:13]: 90 - k for k in range(0, 40)}
+        st["status"]["trends"]["open_by_hour"] = {k: v for i, (k, v) in enumerate(h.items()) if not 1 <= i <= 5}
+    assert open_dashboard(pages, fake(with_trends(gap))).get_attribute(".dash-health", "data-level") == "green"
+
+
+def test_off_is_said_and_not_a_failure(pages):
+    def off(started):
+        def change(st):
+            st["status"]["fresh"]["built_at"] = il(300)
+            st["status"]["trends"].update(at=il(300), off={"since": il(295), "why": "Gal stopped it, and it starts on Gur's word."})
+            st["pass"] = {"started": il(started), "ended": il(started - 3), "finished": False}
+        return change
+    pg = open_dashboard(pages, fake(with_trends(off(302))))
+    card = pg.text_content(".dash-health summary")
+    assert pg.get_attribute(".dash-health", "data-level") == "grey" and "Off" in card and "on Gur's word" in card
+    assert "When it stopped, 40 faults were open" in card
+    assert texts(pg, ".gr-answer")[0].startswith("40 open when it stopped") and texts(pg, ".gr-answer")[2].startswith("No, it is off.")
+    assert "off" in texts(pg, "#gr-queue .gr-off")
+    assert "Nothing starts while it is off." in pg.text_content("#dash-doing")
+    # A check that starts after it ends it by itself, and the page speaks of that check again.
+    back = open_dashboard(pages, fake(with_trends(off(20))))
+    assert "Off" not in back.text_content(".dash-word") and back.get_attribute(".dash-health", "data-level") != "grey"
+
+
+def test_late_complaints_show_with_their_age(pages):
+    def late(st):
+        st["status"]["state"]["dings_waiting"] = {"dings": [
+            {"founder": "gal", "at": il(600), "title": "the desk is slow", "holder": "a fix under way", "late": True},
+            {"founder": "gur", "at": il(60), "title": "too new", "holder": "x", "late": False}]}
+    pg = open_dashboard(pages, fake(with_trends(late)))
+    assert "1 complaint from you two not mended within 6 hours" in pg.text_content("#dash-late summary")
+    assert "The desk is slow" in pg.text_content("#dash-late") and "Too new" not in pg.text_content("#dash-late")

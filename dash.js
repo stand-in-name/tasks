@@ -4,11 +4,12 @@
 // pass copies there on every pass (the app's token reaches nothing else):
 //   { copied: { at, by },
 //     plain:  { bets: { <id>: { name, predicts, interim } }, goals: { <id>: "its intent" } },
-//     status: { fresh, state, waits, path, bets, replans, loss, way } }
+//     status: { fresh, state, waits, path, bets, replans, loss, way, now, trends } }
 // `status` is the organization's own status file as it stands; `plain` holds
 // the words behind the ids in it. Nothing is ever written from here.
 
 import { pageOf } from './logic.js';
+import { graphsModel, offOf, renderGraphs } from './graphs.js';
 
 const bag = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -107,6 +108,7 @@ export function span(minutes) {
 }
 
 const many = (n, one, more) => `${n} ${n === 1 ? one : more || `${one}s`}`;
+const cutAt = (s, n) => (s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, '')}…`);
 const cap = (s) => { const t = String(s || '').trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ''; };
 const nameOf = (id) => cap(id);
 
@@ -237,6 +239,7 @@ function health(file, now) {
   const refused = arr(hl.refused_rows);
   const built = israelMs(fresh.built_at);
   const ps = passOf(file, now);
+  const off = offOf(file);
   const facts = [];
   const out = (level, word, line) => ({ level, word, line, facts });
 
@@ -264,6 +267,11 @@ function health(file, now) {
   const by = bag(file.copied).by;
   if (by && by !== 'the pass') facts.push(['Copied here by', `${by}, not by the organization`]);
 
+  // Off because a founder said so, not because something failed (Gur, 23 Dec 2026, g-261223-gur-04).
+  if (off) {
+    facts.unshift(['Off since', when(off.since, now)]);
+    return out('grey', 'Off', `The organization has been off since ${when(off.since, now)}. ${off.why}`.trim());
+  }
   const running = String(state.running || '');
   if (running.startsWith('stopped')) {
     const m = /^stopped by (\S+) at (\S+)/.exec(running);
@@ -411,6 +419,7 @@ function efficiencyOf(state, now) {
     days.push({
       key, label,
       text: `Work ${pctOf(bag(by.work).steps, steps)}, overhead ${pctOf(over, steps)} (${parts.map((c) => `${c} ${pctOf(bag(by[c]).steps, steps)}`).join(', ')})`,
+      on: d.day ? when(d.day, now) : '',
       sub: `${many(steps, 'step')} in ${many(+d.runs || 0, 'run')}${d.day ? `, ${when(d.day, now)}` : ''}`,
       unclassed: +d.unclassed || 0,
     });
@@ -455,10 +464,41 @@ export function dashModel(file, { now = Date.now(), who = '', others = [] } = {}
     workings.push([`Bet ${b.id}`, `${name ? `${name} ` : ''}odds ${b.odds || '?'}%, stake ${b.stake || '?'}, ${b.rung || '?'}, due ${when(b.due, now) || '?'}`]);
   }
 
+  // The goals being worked, the venture's first, and the founders' complaints not mended within 6 hours (Gal,
+  // L-261213-gfx5: shown with their age, no ring), both as the pass counted them.
+  const nowBlock = bag(st.now);
+  const working = arr(nowBlock.goals).filter(Boolean).map((g) => ({
+    text: cutAt(cap(plain.goals[g.goal]) || (/^\(no title\)$/.test(g.title || '') ? '' : cap(g.title)), 110), venture: g.track === 'venture',
+  })).filter((g) => g.text); // one with no words of its own is counted with the agents below
+  const late = arr(bag(state.dings_waiting).dings).filter((d) => d && d.late).map((d) => ({
+    who: d.founder === who ? 'You' : nameOf(d.founder), at: when(d.at, now), text: cutAt(cap(d.title), 160), waits: cutAt(cap(d.holder), 160),
+  }));
+
+  const off = offOf(f);
+  const wall = now + ilOffset(now);
+  // A number that doesn't read takes the graphs away and says so, never the page: Decide and Updates build this model too.
+  let graphs = null;
+  let graphsError = bag(st.trends).error ? 'The last check could not count the graphs’ numbers.' : '';
+  try {
+    graphs = graphsModel(st.trends, { nowWall: wall, off, builtAt: bag(st.fresh).built_at });
+  } catch {
+    graphsError = 'The graphs’ numbers can’t be read right now.';
+  }
+  const hl = health(f, now);
+  if (graphs && (off || hl.level === 'green' || hl.level === 'amber')) hl.more = graphs.sentence;
+  if (graphs && graphs.grown && hl.level === 'green') hl.level = 'amber'; // never a ring (Gur, 19 Dec)
+
   const place = bag(state.done_in_his_place);
   return {
     none: !f.status,
-    health: health(f, now),
+    health: hl,
+    off,
+    graphs,
+    graphsError,
+    graphsAt: graphs && graphs.stale ? when(graphs.at, now) : '',
+    queueNow: bag(nowBlock.faults),
+    working,
+    late,
     asOf: (() => { const b = israelMs(bag(st.fresh).built_at); return !Number.isNaN(b) && now - b >= OLD_MIN * MIN ? when(bag(st.fresh).built_at, now) : ''; })(),
     loss: lossOf(st, now),
     search: f.status ? searchOf(st, plain, now, who) : null,
@@ -491,12 +531,44 @@ export function renderDash(h, m) {
     h('summary', {}, [
       h('span', { class: 'dash-word' }, [h('span', { class: 'dash-icon', 'aria-hidden': 'true', text: ICON[hl.level] }), ' ', hl.word]),
       h('span', { class: 'dash-line-text', dir: 'auto', text: hl.line }),
+      hl.more ? h('span', { class: 'dash-more', text: hl.more }) : null,
       hl.facts.length ? h('span', { class: 'dash-why', text: 'Details' }) : null,
     ]),
     hl.facts.length ? h('dl', { class: 'desk-facts' }, hl.facts.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { dir: 'auto', text: v })])) : null,
   ]));
 
   if (m.none) return h('div', { class: 'desk-body dash' }, kids);
+
+  // Its work against its overhead, an estimate (g-261212-k-02): a tap under the venture's graph, or a box of its own
+  // where no graph is drawn yet.
+  const ef = m.efficiency;
+  const efBox = ef.days.length
+    ? ef.days.map((d) => h('p', { class: 'dash-ef', 'data-day': d.key }, [
+      h('b', { text: `${m.off ? cap(d.on || d.label) : d.label}: ` }), d.text,
+      d.sub ? h('span', { class: 'muted', text: ` · ${d.sub}` }) : null,
+      d.unclassed ? h('span', { class: 'muted', text: ` · ${d.unclassed} unclassed` }) : null,
+    ]))
+    : [h('p', { class: 'dash-ef', text: ef.line })];
+  efBox.push(h('p', { class: 'dash-sub' }, [
+    'An estimate: steps, not tokens. ',
+    h('a', { href: RULES_URL, target: '_blank', rel: 'noopener noreferrer', id: 'dash-ef-rules', text: 'What counts as which' }),
+  ]));
+
+  // 1b. Its health over the last days (Gur, 23 Dec 2026, L-261223-hg01).
+  let drawn = null;
+  if (m.graphs) {
+    try {
+      drawn = renderGraphs(h, m.graphs, {
+        queueNow: m.queueNow,
+        under: { venture: [h('div', { id: 'dash-efficiency' }, [h('p', { class: 'dash-sub' }, [h('b', { text: 'Work against overhead' })]), ...efBox])] },
+      });
+    } catch { /* said below; the rest of the page stands */ }
+  }
+  if (drawn || m.graphs || m.graphsError) {
+    const problem = m.graphsError || (drawn ? '' : 'The graphs can’t be drawn right now.');
+    kids.push(band('Its health, over 7 days', m.graphsAt ? `as of ${m.graphsAt}` : ''),
+      problem ? h('p', { class: 'dash-sub', id: 'dash-graphs-problem', text: problem }) : null, drawn);
+  }
 
   // 2. How it scores: the loss's three measures, never summed.
   if (m.loss.pillars.length) {
@@ -523,14 +595,24 @@ export function renderDash(h, m) {
 
   // 3. What it is doing now, and next.
   const doing = [];
-  if (m.asOf) doing.push(h('p', { class: 'muted', text: `As of ${m.asOf}, the last check that finished.` }));
+  if (m.off) doing.push(h('p', { text: `Nothing starts while it is off.${m.live.length ? ' This is what it was doing when it stopped:' : ''}` }));
+  else if (m.asOf) doing.push(h('p', { class: 'muted', text: `As of ${m.asOf}, the last check that finished.` }));
+  if (m.working.length) {
+    const goals = (list) => list.map((g) => h('li', {}, [h('p', { dir: 'auto' }, [g.text, g.venture ? h('em', { class: 'dash-tag', text: 'venture' }) : null])]));
+    doing.push(h('p', { class: 'dash-sub' }, [h('b', { text: 'The goals being worked: ' })]),
+      h('ul', { class: 'dash-list small', id: 'dash-goals' }, goals(m.working.slice(0, 5))));
+    if (m.working.length > 5) {
+      doing.push(h('details', { class: 'desk-more', id: 'dash-goals-more' }, [h('summary', { text: `and ${m.working.length - 5} more` }), h('ul', { class: 'dash-list small' }, goals(m.working.slice(5)))]));
+    }
+  }
   if (m.live.length) {
-    doing.push(h('ul', { class: 'dash-list', id: 'dash-live' }, m.live.map((r) => h('li', {}, [
+    const agents = h('ul', { class: 'dash-list', id: 'dash-live' }, m.live.map((r) => h('li', {}, [
       h('b', { text: r.role }), r.count > 1 ? h('span', { class: 'dash-times', text: ` × ${r.count}` }) : null,
       r.since ? h('span', { class: 'muted', text: ` since ${r.since}` }) : null,
       r.text ? h('p', { dir: 'auto', text: r.text }) : null,
-    ]))));
-  } else {
+    ])));
+    doing.push(m.working.length ? h('details', { class: 'desk-more', id: 'dash-agents' }, [h('summary', { text: `The ${many(m.live.reduce((n, r) => n + r.count, 0), 'agent')} at work, by type` }), agents]) : agents);
+  } else if (!m.off) {
     doing.push(h('p', { text: 'Nothing is running right now.' }));
   }
   if (m.next.length) {
@@ -540,7 +622,16 @@ export function renderDash(h, m) {
       m.nextMore ? h('li', { class: 'muted', text: `and ${m.nextMore} more` }) : null,
     ]));
   }
-  kids.push(band('Doing now'), h('section', { class: 'dash-box', id: 'dash-doing' }, doing));
+  if (m.late.length) {
+    doing.push(h('details', { class: 'desk-more', id: 'dash-late' }, [
+      h('summary', { text: `${many(m.late.length, 'complaint')} from you two not mended within 6 hours` }),
+      h('ul', { class: 'dash-list small' }, m.late.map((d) => h('li', {}, [
+        h('b', { text: d.who }), d.at ? h('span', { class: 'muted', text: ` on ${d.at}` }) : null,
+        h('p', { dir: 'auto', text: d.text }), d.waits ? h('p', { class: 'dash-sub', dir: 'auto', text: `Now: ${d.waits}` }) : null,
+      ]))),
+    ]));
+  }
+  kids.push(band(m.off ? 'What it was doing' : 'Doing now'), h('section', { class: 'dash-box', id: 'dash-doing' }, doing));
 
   // 3b. The search for a venture, and what in it waits on a founder.
   if (m.search) {
@@ -615,20 +706,8 @@ export function renderDash(h, m) {
   }
   kids.push(band('On its own'), h('section', { class: 'dash-box', id: 'dash-own' }, did));
 
-  // 5b. Its work against its overhead, an estimate (g-261212-k-02).
-  const ef = m.efficiency;
-  const efBox = ef.days.length
-    ? ef.days.map((d) => h('p', { class: 'dash-ef', 'data-day': d.key }, [
-      h('b', { text: `${d.label}: ` }), d.text,
-      d.sub ? h('span', { class: 'muted', text: ` · ${d.sub}` }) : null,
-      d.unclassed ? h('span', { class: 'muted', text: ` · ${d.unclassed} unclassed` }) : null,
-    ]))
-    : [h('p', { class: 'dash-ef', text: ef.line })];
-  efBox.push(h('p', { class: 'dash-sub' }, [
-    'An estimate: steps, not tokens. ',
-    h('a', { href: RULES_URL, target: '_blank', rel: 'noopener noreferrer', id: 'dash-ef-rules', text: 'What counts as which' }),
-  ]));
-  kids.push(band('Work against overhead'), h('section', { class: 'dash-box', id: 'dash-efficiency' }, efBox));
+  // 5b. Its work against its overhead, where no graph carries it.
+  if (!drawn) kids.push(band('Work against overhead'), h('section', { class: 'dash-box', id: 'dash-efficiency' }, efBox));
 
   // 6. The other founder, from the app's own pages.
   if (m.others.length) {
@@ -646,5 +725,5 @@ export function renderDash(h, m) {
       h('dl', { class: 'desk-facts' }, m.workings.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { dir: 'auto', text: v })])),
     ]));
   }
-  return h('div', { class: 'desk-body dash' }, kids);
+  return h('div', { class: 'desk-body dash' }, kids.filter(Boolean));
 }

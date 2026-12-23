@@ -302,3 +302,57 @@ html, body { overscroll-behavior-y: contain; }
 @media (prefers-reduced-motion: reduce) { .pull.busy .pull-arrow { animation: none; } }
 
 /* The keeper's queue (Gur, 14 Dec): 24 hourly bars; an hour with no pass is a gap, never a zero. */
+
+/* The health graphs on the Org page (graphs.js). A colour stays with its thing; dark mode has its own steps. */
+.dash {
+  --gr-a: #257de0; --gr-b: #f47230;
+  --gr-r1: #84b9f3; --gr-r2: #257de0; --gr-r3: #0e3d7e; --gr-r0: #c3c9d2;
+  --gr-k3: #00b894; --gr-k4: #f2a600; --gr-k5: #ee7fac; --gr-k6: #008a17;
+}
+@media (prefers-color-scheme: dark) {
+  .dash {
+    --gr-a: #338ced; --gr-b: #e76624;
+    --gr-r1: #1757ac; --gr-r2: #519ced; --gr-r3: #cce3fd; --gr-r0: #4d5560;
+    --gr-k3: #00a888; --gr-k4: #d28e05; --gr-k5: #e24d8b; --gr-k6: #0aac23;
+  }
+}
+.dash-more { font-size: 15px; line-height: 1.35; color: var(--text); }
+.dash-tag { margin-inline-start: 7px; padding: 0 7px; border-radius: 9px; font-style: normal; font-size: 11.5px; font-weight: 600; background: var(--surface); color: var(--accent); }
+.gr-grid-box { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 660px) { .gr-grid-box { grid-template-columns: 1fr 1fr; align-items: start; } }
+.gr-card { min-width: 0; display: flex; flex-direction: column; gap: 5px; padding: 13px 14px 8px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
+.gr-card h3 { margin: 0; font-size: 16px; line-height: 1.25; font-weight: 650; }
+.gr-card p { margin: 0; }
+.gr-answer { font-size: 14.5px; line-height: 1.35; }
+.gr-card svg { display: block; width: 100%; height: auto; }
+.gr-card svg text { font-size: 11px; fill: var(--muted); }
+.gr-card svg text.gr-v { fill: var(--text); font-weight: 600; }
+.gr-card svg text.gr-off { font-style: italic; }
+.gr-card .dash-sub { font-size: 13px; }
+.gr-grid { stroke: var(--line); stroke-width: 1; }
+.gr-band { fill: var(--stale); opacity: .2; }
+.gr-line { fill: none; stroke: var(--gr-a); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.gr-area { fill: var(--gr-a); opacity: .1; }
+.gr-dot { fill: var(--gr-a); stroke: var(--bg); stroke-width: 2; }
+.gr-slice { stroke: var(--bg); stroke-width: 1.5; }
+.gr-a, .gr-k1 { fill: var(--gr-a); background: var(--gr-a); }
+.gr-b, .gr-k2 { fill: var(--gr-b); background: var(--gr-b); }
+.gr-r1 { fill: var(--gr-r1); background: var(--gr-r1); }
+.gr-r2 { fill: var(--gr-r2); background: var(--gr-r2); }
+.gr-r3 { fill: var(--gr-r3); background: var(--gr-r3); }
+.gr-r0, .gr-k0 { fill: var(--gr-r0); background: var(--gr-r0); }
+.gr-k3 { fill: var(--gr-k3); background: var(--gr-k3); }
+.gr-k4 { fill: var(--gr-k4); background: var(--gr-k4); }
+.gr-k5 { fill: var(--gr-k5); background: var(--gr-k5); }
+.gr-k6 { fill: var(--gr-k6); background: var(--gr-k6); }
+.gr-key { display: inline-block; flex: none; width: 10px; height: 10px; margin-inline-end: 5px; border-radius: 3px; }
+.gr-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); }
+.gr-pie { display: flex; align-items: center; gap: 18px; padding: 6px 0; }
+.gr-pie svg { flex: 0 0 42%; max-width: 160px; }
+.gr-pie ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 14.5px; }
+.gr-pie li b { font-weight: 650; }
+.gr-table { width: 100%; margin: 4px 0 8px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.gr-table th, .gr-table td { padding: 4px 3px; border-bottom: 1px solid var(--line); text-align: end; font-weight: 400; }
+.gr-table th:first-child { text-align: start; }
+.gr-table thead th { color: var(--muted); font-size: 12px; }
+.gr-table .muted { font-size: 11.5px; }
