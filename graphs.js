@@ -11,8 +11,9 @@
 //   3. A chosen pause is drawn and named as one, and the words then speak of when it stopped. Why: a page over an
 //      organization that two founders paused looked broken (23 Dec).
 //      Pin: tests/test_dashboard.py (test_off_is_said_and_not_a_failure)
-//   4. Usage is counted in steps and called a stand-in for tokens. Why: nothing measures tokens, and a run takes seconds
-//      or an hour (Gur, 23 Dec). Pin: tests/test_dashboard.py (test_the_graphs_answer_in_words)
+//   4. Usage is counted in steps and called a stand-in for tokens; a goal's holds every agent's on it, and what went on no
+//      goal is said beside it. Why: nothing measures tokens yet, and a run takes seconds or an hour (Gur, 23 Dec,
+//      L-261223-hg02). Pin: tests/test_dashboard.py (test_the_graphs_answer_in_words, test_what_the_goals_used)
 //   5. A colour stays with its thing whatever the order or the day. Why: the eye learns it once.
 //      Pin: tests/test_dashboard.py (test_the_pie_keeps_its_colours)
 // Choices: none (the five questions and the pie are the design's; use will show which to drop or add, Gur, 23 Dec)
@@ -39,22 +40,25 @@ const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 const dayLabel = (d) => `${+d.slice(8, 10)} ${MONTHS[+d.slice(5, 7) - 1]}`;
 const n0 = (n) => Number(n).toLocaleString('en-US');
 const pct = (n, of) => (of ? Math.round((100 * n) / of) : 0);
+const cut = (t, n) => (t.length <= n ? t : `${t.slice(0, n).replace(/\s+\S*$/, '')}…`);
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
-// The kinds of agent, in the order of their colours. A kind with no row here is in "All others", by its own name on the tap.
+// The types of agent, in the order of their colours: each is one method of the organization (Gur, 23 Dec: "aligned with
+// methods"), and a worker follows the method of its task. A type with no colour is in "All others", by name on the tap.
 const AGENTS = [
-  ['Checkers', ['checker', 'bet-checker']],
-  ['Workers', ['worker']],
-  ['Fault fixers', ['fixing-a-fault', 'keeper']],
-  ['Testers', ['test-arm', 'test-judge', 'trial']],
-  ['Landers', ['landing']],
-  ['Messengers', ['messenger']],
+  ['checker', 'Checkers'], ['worker', 'Workers'], ['fixing-a-fault', 'Fault fixers'], ['test-arm', 'Blind tests'],
+  ['test-judge', 'Blind judges'], ['landing', 'Landers'], ['messenger', 'Messengers'], ['writing-methods', 'Method writers'],
 ];
-const KIND = {
-  checker: 'Checker', 'bet-checker': 'Bet checker', worker: 'Worker', 'fixing-a-fault': 'Fault fixer', keeper: 'Keeper (until 19 Dec)',
-  'test-arm': 'Blind test', 'test-judge': 'Blind judge', trial: 'Trial (until 19 Dec)', landing: 'Lander', messenger: 'Messenger',
-};
+const COLOUR = Object.fromEntries(AGENTS.map(([k], i) => [k, `k${i + 1}`]));
+const colourOf = (k) => (Object.hasOwn(COLOUR, k) ? COLOUR[k] : 'k0');
+// The types that stopped by 18 Dec, before the method each has now.
+const GONE = Object.fromEntries(['keeper', 'trial', 'bet-checker', 'intake', 'dispatcher', 'dreaming', 'diagnosis']
+  .map((k) => [k, `${k.charAt(0).toUpperCase()}${k.slice(1).replace('-', ' ')} (no longer runs)`]));
+const KIND = { ...Object.fromEntries(AGENTS), ...GONE };
 const kindName = (k) => (Object.hasOwn(KIND, k) && KIND[k]) || (k.charAt(0).toUpperCase() + k.slice(1)).replace(/-/g, ' ');
+// A method by its folder's name in the organization, but where that says too little to a founder.
+const METHOD = { ...GONE, checker: 'Checking', 'test-arm': 'Blind tests', 'test-judge': 'Blind judging', fix: 'Fixing the cause of a problem', messenger: 'Messages to you two', landing: 'Putting changes in', 'on-a-question': 'Finding an answer', '-': 'No method named' };
+const methodName = (k) => (Object.hasOwn(METHOD, k) ? METHOD[k] : kindName(k.replace(/-/g, ' ')));
 
 // Off, as a founder chose it: true while no check has started after it.
 export function offOf(file) {
@@ -148,18 +152,68 @@ export function graphsModel(trends, { nowWall, off = null, builtAt = '' } = {}) 
   };
 
   // 6. usage by agent type
+  const u = bag(t.goals); // one count for the pie, the methods and the goals, with its own days
+  const took = Object.entries(bag(u.methods)).filter(([, v]) => Array.isArray(v) && +v[0] > 0 && +v[1] > 0).map(([k, v]) => [k, [+v[0], +v[1]]]);
+  const day = (d) => (Number.isNaN(wallMs(d)) ? '' : dayLabel(String(d)));
+  const when = day(u.from) && day(u.to) ? `${String(u.from).slice(0, 7) === String(u.to).slice(0, 7) ? +u.from.slice(8) : day(u.from)} to ${day(u.to)}` : `${DAYS} days`;
   const kinds = Object.create(null); // a kind may carry any name
-  for (const { r } of rows) for (const [k, v] of Object.entries(bag(bag(r).steps_by_kind))) kinds[k] = (kinds[k] || 0) + (+v || 0);
+  for (const [k, [v]] of took) { const a = k.startsWith('worker:') ? 'worker' : k; kinds[a] = (kinds[a] || 0) + v; }
+  if (!took.length) for (const { r } of rows) for (const [k, v] of Object.entries(bag(bag(r).steps_by_kind))) kinds[k] = (kinds[k] || 0) + (+v || 0);
   const total = sum(Object.values(kinds));
-  const placed = new Set(AGENTS.flatMap(([, ks]) => ks));
-  const slices = [...AGENTS.map(([name, ks], i) => ({ name, cls: `k${i + 1}`, v: sum(ks.map((k) => kinds[k] || 0)) })),
-    { name: 'All others', cls: 'k0', v: sum(Object.entries(kinds).filter(([k]) => !placed.has(k)).map(([, v]) => v)) }]
+  const slices = [...AGENTS.map(([k, name]) => ({ name, cls: colourOf(k), v: kinds[k] || 0 })),
+    { name: 'All others', cls: 'k0', v: sum(Object.entries(kinds).filter(([k]) => colourOf(k) === 'k0').map(([, v]) => v)) }]
     .filter((s) => s.v).map((s) => ({ ...s, pct: (100 * s.v) / total }));
   const top = [...slices].filter((s) => s.cls !== 'k0').sort((a, b) => b.v - a.v)[0];
   const usage = {
     slices, total,
-    answer: top ? `${top.name}, with ${Math.round(top.pct)}% of the steps of these ${DAYS} days` : off ? `None ran in these ${DAYS} days: it was off` : 'No steps counted yet',
+    answer: top ? `${top.name}, with ${Math.round(top.pct)}% of the steps, ${when}` : off ? `None ran in these ${DAYS} days: it was off` : 'No steps counted yet',
     table: Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, v]) => [kindName(k), n0(v), `${pct(v, total) || '<1'}%`]),
+  };
+
+  // 7. usage by goal, every agent on it counted
+  const parts = (by) => {
+    const p = { k0: 0 };
+    for (const [k, v] of Object.entries(bag(by))) { const c = colourOf(k); p[c] = (p[c] || 0) + (+v || 0); }
+    return [...AGENTS.map(([k]) => COLOUR[k]), 'k0'].filter((c) => p[c]).map((c) => ({ cls: c, v: p[c] }));
+  };
+  const first = (Array.isArray(u.top) ? u.top : []).filter((g) => g && +g.steps > 0);
+  const checked = sum(first.map((g) => +bag(g.by).checker || 0));
+  const inTop = sum(first.map((g) => +g.steps));
+  const none = bag(u.no_goal);
+  const NONE = [['fixes', 'mending faults, with the tests of each fix'], ['handed', 'putting in changes to the protected code'], ['methods', 'writing and testing methods'], ['upkeep', 'upkeep']];
+  const others = bag(u.others);
+  const noGoal = sum(NONE.map(([k]) => +bag(none[k]).steps || 0));
+  const these = first.length === 1 ? 'this one' : `these ${first.length}`;
+  const more = Object.entries(bag(bag(none.upkeep).by)).sort((a, b) => b[1] - a[1]);
+  const goals = !(+u.steps > 0) ? null : {
+    max: first.length ? +first[0].steps : 0,
+    list: first.map((g) => ({ words: String(g.words || g.goal), venture: g.track === 'venture', steps: +g.steps, parts: parts(g.by) })),
+    answer: !first.length ? 'No goal was worked in these days'
+      : `No goal stands out: the top one took ${n0(first[0].steps)} steps, ${pct(+first[0].steps, +u.steps) || '<1'}% of all`,
+    note: `${first.length ? `In ${these}, checking took ${pct(checked, inTop)}% of the steps. ` : ''}Work on no goal took ${pct(noGoal, +u.steps)}% of all steps.`,
+    table: first.map((g) => [cut(String(g.words || g.goal), 60), n0(g.steps), n0(bag(g.by).worker || 0), n0(bag(g.by).checker || 0), n0(g.steps - (bag(g.by).worker || 0) - (bag(g.by).checker || 0))]),
+    rest: [...(first.length ? [[`${these.charAt(0).toUpperCase()}${these.slice(1)}${first.length === 1 ? '' : ' goals'}`, inTop]] : []),
+      ...(+others.goals ? [[`The other ${n0(others.goals)} goals`, +others.steps || 0]] : []),
+      ...NONE.map(([k, w]) => [`On no goal: ${w}${k === 'upkeep' && more.length ? `, most of it ${more.slice(0, 2).map(([x, v]) => `${kindName(x).toLowerCase()} ${n0(v)}`).join(' and ')}` : ''}`, +bag(none[k]).steps || 0]), ['All', +u.steps]].map(([w, v]) => [w, n0(v), `${pct(v, +u.steps) || (v ? '<1' : 0)}%`]),
+  };
+  if (goals && first.length && pct(+first[0].steps, +u.steps) >= 10) goals.answer = `One stands out, with ${n0(first[0].steps)} steps, ${pct(+first[0].steps, +u.steps)}% of all`;
+  // 8. usage by method: an agent's own and the workers' tasks that followed it together, in the pie's colours
+  const byMethod = Object.create(null);
+  for (const [k, [steps, runs]] of took) {
+    const m = k.startsWith('worker:') ? k.slice(7) : k;
+    const x = (byMethod[m] ||= { name: methodName(m), steps: 0, runs: 0, parts: {} });
+    x.steps += steps; x.runs += runs;
+    const who = k === m ? k : 'worker';
+    x.parts[who] = (x.parts[who] || 0) + steps;
+  }
+  const did = Object.values(byMethod).map((x) => ({ ...x, each: x.steps / x.runs, work: x.parts.worker || 0, parts: parts(x.parts) })).sort((a, b) => b.steps - a.steps);
+  const all = sum(did.map((x) => x.steps));
+  const heavy = did.filter((x) => x.runs >= 10).sort((a, b) => b.each - a.each)[0]; // fewer runs than this say little about one
+  const methods = !did.length ? null : {
+    max: did[0].steps, list: did.slice(0, 10),
+    answer: `${did[0].name}, with ${pct(did[0].steps, all)}% of all steps${heavy ? `. The most for one run: ${heavy.name}, ${heavy.each.toFixed(1)} steps` : ''}`,
+    table: [...did.map((x) => [x.name, n0(x.steps), n0(x.work), n0(x.runs), x.each.toFixed(1)]),
+      ['All', n0(all), n0(sum(did.map((x) => x.work))), n0(sum(did.map((x) => x.runs))), (all / sum(did.map((x) => x.runs))).toFixed(1)]],
   };
 
   const reached = now4 == null ? '' : ` ${Math.round(now4)}% of ${named === 'today' ? 'today’s work' : `the work of ${named}`} reached the venture.`;
@@ -172,7 +226,7 @@ export function graphsModel(trends, { nowWall, off = null, builtAt = '' } = {}) 
     ...(off ? [{ a: offAt, b: from + DAYS * DAY, text: 'off' }] : [])].filter((p) => p.b > from && !Number.isNaN(p.a));
   const built = wallMs(builtAt);
   return {
-    from, list, pauses, off, queue, flow, runs, venture, fixes, usage, sentence, grown,
+    from, list, pauses, off, queue, flow, runs, venture, fixes, usage, goals, methods, when, sentence, grown,
     at: String(t.at), // said when the graphs are older than the page, or a count failed
     stale: !!t.error || old || (!Number.isNaN(built) && built - at > HOUR),
   };
@@ -353,7 +407,23 @@ export function renderGraphs(h, m, { queueNow = null, under = {} } = {}) {
       legend([['a', 'held so far'], ['b', 'came back']])),
     card('usage', 'Which agents use the most?', m.usage.answer, m.usage.total ? h('div', { class: 'gr-pie' }, [pieSvg(m),
       h('ul', {}, m.usage.slices.map((x) => h('li', {}, [h('i', { class: `gr-key gr-${x.cls}` }), `${x.name} `, h('b', { text: `${x.pct < 1 ? '<1' : Math.round(x.pct)}%` })])))]) : null,
-    'Steps the runs took, standing in for tokens, which nothing measures.',
+    `Steps the runs took, ${m.when}, standing in for tokens, which nothing measures yet.`,
     ['Every type', table(['Agent', 'Steps', 'Share'], m.usage.table, 'usage')]),
+    m.methods ? card('methods', 'Which methods work the hardest?', m.methods.answer, h('ol', { class: 'gr-goals' }, m.methods.list.map((x) => h('li', {}, [
+      h('p', {}, [x.name, h('span', { class: 'muted', text: ` · ${x.each.toFixed(1)} a run` })]),
+      h('div', { class: 'gr-row' }, [
+        h('div', { class: 'gr-bar', 'aria-hidden': 'true' }, x.parts.map((p) => h('i', { class: `gr-${p.cls}`, style: `width:${((100 * p.v) / m.methods.max).toFixed(2)}%` }))),
+        h('b', { text: n0(x.steps) }),
+      ]),
+    ]))), `Steps, ${m.when}. Each agent follows its own method, and a worker the method of its task, so orange is workers.`,
+    ['Every method', table(['Method', 'Steps', 'By workers', 'Runs', 'Steps a run'], m.methods.table, 'methods')]) : null,
+    m.goals ? card('goals', 'Which goals use the most?', m.goals.answer, h('ol', { class: 'gr-goals' }, m.goals.list.map((g) => h('li', {}, [
+      h('p', { dir: 'auto' }, [cut(g.words, 90), g.venture ? h('em', { class: 'dash-tag', text: 'venture' }) : null]),
+      h('div', { class: 'gr-row' }, [
+        h('div', { class: 'gr-bar', 'aria-hidden': 'true' }, g.parts.map((p) => h('i', { class: `gr-${p.cls}`, style: `width:${((100 * p.v) / m.goals.max).toFixed(2)}%` }))),
+        h('b', { text: n0(g.steps) }),
+      ]),
+    ]))), `Every agent on a goal is counted, in the colours of the pie, ${m.when}. A goal under another is counted on its own. ${m.goals.note}`,
+    ['Where all the steps went', table(['', 'Steps', 'Share'], m.goals.rest, 'goals-rest'), table(['Goal', 'Steps', 'Workers', 'Checkers', 'Others'], m.goals.table, 'goals')]) : null,
   ]);
 }

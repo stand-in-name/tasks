@@ -406,7 +406,13 @@ def trends(now=None):
                      "fixes_by_rung": {"1": [4, 1 if i == 6 else 0]},
                      "steps_by_kind": {"checker": 120, "worker": 40, "test-arm": 20, "test-judge": 10, "landing": 6, "librarian": 4}}
     hours = {il(60 * k)[:13]: 40 + k for k in range(0, 40)}  # one closed an hour: 40 open now
-    return {"built": True, "at": il(4), "days": {day(-i): row(i) for i in range(7)}, "open_by_hour": hours,
+    goals = {"from": day(-6), "steps": 1000, "top": [
+        {"goal": "g-9", "words": "learn what " + "a night oven " * 12 + "costs", "track": "venture", "steps": 60, "runs": 6, "by": {"worker": 20, "checker": 30, "odd": 10}},
+        {"goal": "g-8", "words": "tidy up", "track": "organization", "steps": 40, "runs": 4, "by": {"worker": 10, "checker": 30}}],
+        "others": {"goals": 30, "steps": 400}, "methods": {"checker": [600, 200], "worker:on-a-question": [100, 10], "worker:writing-methods": [80, 20], "writing-methods": [60, 10], "test-judge": [50, 10], "librarian": [20, 5],
+                    "worker:-": [5, 1], "keeper": "x"},
+        "no_goal": {"fixes": {"steps": 300}, "handed": {"steps": 60}, "methods": {"steps": 100}, "upkeep": {"steps": 40, "by": {"keeper": 25, "checker": 15}}}}
+    return {"built": True, "goals": {**goals, "to": day(0)}, "at": il(4), "days": {day(-i): row(i) for i in range(7)}, "open_by_hour": hours,
             "runs_3h": {il(60 * k)[:13]: {"1": 5, "2": 3, "3": 1} for k in range(0, 40, 3)},
             "closed_total": 80, "landed": {}, "fixed_no_record": 9, "pauses": []}
 
@@ -429,7 +435,7 @@ def test_the_graphs_answer_in_words(pages):
     assert answers[2] == "Yes. 100 runs today: 50% on rung 1, 30% on 2, 15% on 3"
     assert answers[3] == "4% of the work today"
     assert answers[4] == "1 of the 28 that went in these 7 days came back"
-    assert answers[5] == "Checkers, with 60% of the steps of these 7 days"
+    assert answers[5] .startswith("Checkers, with 66% of the steps, ")
     assert "The fault queue is shrinking: 40 open" in pg.text_content(".dash-health summary")
     assert "4% of today’s work reached the venture." in pg.text_content(".dash-health summary")
     assert "standing in for tokens" in pg.text_content("#gr-usage") and "9 more were closed as fixed with no record" in pg.text_content("#gr-fixes")
@@ -447,10 +453,37 @@ def test_the_graphs_answer_in_words(pages):
     assert pg.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
 
 
+def test_what_the_goals_used(pages):
+    pg = open_dashboard(pages, fake(with_trends()))
+    card = pg.text_content("#gr-goals")
+    assert "the top one took 60 steps, 6% of all" in card and "checking took 60% of the steps" in card and "Work on no goal took 50% of all steps" in card
+    rows = texts(pg, "#gr-goals li")
+    assert "…venture60" in rows[0] and rows[1].endswith("40") and "venture" not in rows[1]
+    # The same colour is the same agent, in the pie and in every bar; an unknown type is grey, never dropped.
+    assert pg.eval_on_selector_all("#gr-goals li:first-child i", "els => els.map(e => e.className)") == ["gr-k1", "gr-k2", "gr-k0"]
+    rest = texts(pg, "[data-table=goals-rest] tbody tr")
+    assert rest[1] == "The other 30 goals40040%" and rest[2] == "On no goal: mending faults, with the tests of each fix30030%"
+    # By method, a worker's under the one it was given: which work the hardest, in all and for one run.
+    m = pg.text_content("#gr-methods .gr-answer")
+    assert m == "Checking, with 66% of all steps. The most for one run: Finding an answer, 10.0 steps"
+    rows = texts(pg, "[data-table=methods] tbody tr")
+    assert len(rows) == 7 and "No method named" in rows[5] and rows[6].startswith("All915")
+    assert rows[1] == "Writing methods14080304.7"  # its own agents' and the workers' tasks by it: one method, one row
+    assert pg.eval_on_selector_all("#gr-methods li:nth-child(2) i", "els => els.map(e => e.className)") == ["gr-k2", "gr-k8"]
+    assert rest[-1] == "All1,000100%"
+    assert "keeper (no longer runs) 25 and checkers 15" in rest[5]
+    assert "Blind judge" in pg.text_content("[data-table=usage]")
+    assert pg.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+
+    def before(st):  # a status from before the count by goal: the other graphs stand
+        del st["status"]["trends"]["goals"]
+    old = open_dashboard(pages, fake(with_trends(before)))
+    assert old.query_selector("#gr-goals") is None and old.query_selector("#gr-usage") is not None
+
+
 def test_the_pie_keeps_its_colours(pages):
     def swap(st):
-        for r in st["status"]["trends"]["days"].values():
-            r["steps_by_kind"] = {"worker": 120, "checker": 40, "somebody-new": 5}
+        st["status"]["trends"]["goals"]["methods"] = {"worker:fix": [100, 9], "worker:design": [20, 2], "checker": [40, 9], "somebody-new": [5, 1]}
     a = open_dashboard(pages, fake(with_trends()))
     b = open_dashboard(pages, fake(with_trends(swap)))
     key = lambda pg: dict(zip([t.rsplit(" ", 1)[0] for t in texts(pg, ".gr-pie li")],
@@ -478,7 +511,7 @@ def test_what_was_not_counted_is_never_zero(pages):
 
 def test_numbers_that_do_not_read_never_take_the_page_down(pages):
     for key, bad in (("at", "soon"), ("open_by_hour", {"x": 3, il(5)[:13]: "many"}), ("runs_3h", {"x": 1}), ("days", {day(0): {"steps_by_kind": {"constructor": 3}}}),
-                     ("days", {day(0): 7}), ("pauses", [None, {"from": "x"}]), ("off", {"why": "no time"}), ("open_by_hour", [])):
+                     ("days", {day(0): 7}), ("pauses", [None, {"from": "x"}]), ("off", {"why": "no time"}), ("goals", {"steps": 5, "top": [None, {"steps": "x"}, {"steps": 3, "by": 4}]}), ("goals", 7), ("goals", {"steps": 5, "methods": {"a": 1, "b": [1], "constructor": [2, 1]}}), ("open_by_hour", [])):
         def change(st, key=key, bad=bad):
             st["status"]["trends"][key] = bad
         pg = open_dashboard(pages, fake(with_trends(change)))
