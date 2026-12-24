@@ -66,6 +66,7 @@ def status_file():
                      "pillars": {
                          "right_thing": {"label": "The right thing", "score": 0.83, "target": 0.4, "data": "ok",
                                          "days": [{"day": day(-1), "score": 0.8}, {"day": day(0), "score": None}]},
+                         "right_thing_effort": {"label": "Our effort goes there", "score": 0.6, "target": 0.35, "data": "ok", "days": []},
                          "right_way": {"label": "The right way", "score": 0.2, "target": 0.35, "data": "ok", "days": []},
                          "with_them": {"label": "Working smoothly with you", "score": None, "target": 0.35, "data": "none", "days": []}}},
         },
@@ -105,10 +106,10 @@ def test_dashboard_says_how_it_stands_in_plain_words(pages):
     assert "Ready and waiting4 goals" in facts and "Its kind is not a worker's" in facts and "No work started since 10:00." in facts
     assert "witness" not in facts and ";" not in facts and "UTC" not in facts
     assert "Next check by" in facts
-    # The loss: three scores against their targets, and the founders' own page behind them.
+    # The loss: four scores against their targets, and the founders' own page behind them.
     pillars = texts(pg, "#dash-loss .dash-prow")
-    assert pillars == ["The right thingShort of its target", "The right wayOn target", "Working smoothly with youNo score yet"]
-    assert "1 of 3 short of target" in pg.text_content("#dash-loss").replace("\n", "") or "1 of 3 short of target" in pg.inner_text("body")
+    assert pillars == ["The right thingShort of its target", "Our effort goes thereShort of its target", "The right wayOn target", "Working smoothly with youNo score yet"]
+    assert "2 of 4 short of target" in pg.text_content("#dash-loss").replace("\n", "") or "2 of 4 short of target" in pg.inner_text("body")
     assert pg.get_attribute("#dash-loss-view", "href") == "https://github.com/acme/safe/blob/main/view.md"
     assert pg.query_selector("#dash-you") is None  # the counts are on the pages' own buttons
     # The stage as a line of milestones, the direction bets as their questions.

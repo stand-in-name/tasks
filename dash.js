@@ -374,10 +374,10 @@ function betsOf(st, plain, now) {
   });
 }
 
-// The loss: three scores, never summed, each from 0 (good) to 1 (bad) over
+// The loss: up to four scores, never summed, each from 0 (good) to 1 (bad) over
 // the last days, computed in the safe from measures no agent sees. Only the
 // scores and their targets come here; never what is measured behind them.
-const PILLARS = [['right_thing', 'The right thing'], ['right_way', 'The right way'], ['with_them', 'Working smoothly with you']];
+const PILLARS = [['right_thing', 'The right thing'], ['right_thing_effort', 'Our effort goes there'], ['right_way', 'Done well'], ['with_them', 'Your taste']];
 function lossOf(st, now) {
   const loss = bag(st.loss);
   const p = bag(loss.pillars);
@@ -578,7 +578,7 @@ export function renderDash(h, m) {
   // 1c. Its use since it was switched on (Gur, 23 Dec 2026, L-261223-ld34).
   if (m.waste) kids.push(band('Since it was switched on', m.wasteAt ? `as of ${m.wasteAt}` : ''), renderWaste(h, m.waste));
 
-  // 2. How it scores: the loss's three measures, never summed.
+  // 2. How it scores: the loss's parts, never summed.
   if (m.loss.pillars.length) {
     const L = m.loss;
     const rows = L.pillars.map((p) => h('article', { class: `dash-pillar${p.short ? ' short' : ''}`, 'data-key': p.key }, [
