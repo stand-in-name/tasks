@@ -447,6 +447,24 @@ export async function runStore() {
     }
   });
 
+  await checkAsync('a file that can’t be parsed is an error and is never written over; an empty one is an empty list', async () => {
+    for (const text of ['{"tasks": [{"id": "a", "te', '<<<<<<< HEAD\n{}', 'null', '[1,2]', '\u0000']) {
+      const remote = fakeRemote(seed());
+      remote.text = text;
+      const store = new GitHubStore({ owner: 'o', repo: 'r', token: 't', fetchImpl: remote.fetch, retryDelays: NO_WAIT });
+      const sync = new Sync({ store, storage: new MemoryStorage(), quietMs: 60000 });
+      await sync.start();
+      eq([sync.status, sync.loaded], ['error', false], text);
+      sync.apply(L.addMutation({ text: 'mine', owner: 'gur', now: T0, id: 'mine' }));
+      await sync.flush();
+      eq([remote.text, sync.pending.length], [text, 1], 'the file stays, and the change stays on the phone');
+    }
+    for (const text of ['', '\n', ' \r\n']) {
+      const store = new GitHubStore({ owner: 'o', repo: 'r', token: 't', fetchImpl: async () => mockRes(200, { sha: 'S', size: text.length, content: toBase64(text) }) });
+      eq((await store.load()).tasks, []);
+    }
+  });
+
   await checkAsync('a 401 raises AuthError, not a generic failure', async () => {
     const store = new GitHubStore({ owner: 'o', repo: 'r', token: 'bad', fetchImpl: async () => mockRes(401, {}) });
     let caught = null;
@@ -480,6 +498,33 @@ export async function runStore() {
     await store.save(L.applyMutation(L.emptyState(), mine), [mine]);
     eq(remote.puts, 2, 'should have retried exactly once');
     eq(remote.state().tasks.map((t) => t.id).sort(), ['mine', 'theirs'], 'neither side should be lost');
+  });
+
+  await checkAsync('a save whose retry fails leaves the other person\'s change for the next save to meet', async () => {
+    // The first PUT meets Gal's change; what comes after it fails, each time another way.
+    const offline = () => { throw new TypeError('Failed to fetch'); };
+    const ways = { 'the retry is offline': ['PUT', offline], 'the retry is refused': ['PUT', () => mockRes(403, {})],
+      'GitHub breaks at the retry': ['PUT', () => mockRes(500, {})], 'the reload is offline': ['GET', offline] };
+    for (const [way, [method, fail]] of Object.entries(ways)) {
+      const remote = fakeRemote(seed());
+      let armed = false;
+      const fetchImpl = async (url, init) => {
+        if (armed && remote.puts && ((init && init.method) || 'GET') === method) return fail();
+        return remote.fetch(url, init);
+      };
+      const store = new GitHubStore({ owner: 'o', repo: 'r', token: 't', fetchImpl, retryDelays: NO_WAIT });
+      const sync = new Sync({ store, storage: new MemoryStorage(), quietMs: 60000 });
+      await sync.start();
+      sync.apply(L.addMutation({ text: 'from Gur', owner: 'gur', now: T0, id: 'mine' }));
+      remote.external(L.addMutation({ text: 'from Gal', owner: 'gal', now: T0, id: 'theirs' }));
+      armed = true;
+      await sync.flush();
+      ok(sync.status !== 'idle' && sync.pending.length === 1, `${way}: the save should have failed`);
+      armed = false;
+      await sync.flush();
+      eq(remote.state().tasks.map((t) => t.id).sort(), ['a', 'b', 'c', 'd', 'mine', 'theirs'], way);
+      ok(find(sync.state, 'theirs'), `${way}: Gal's task is on the screen`);
+    }
   });
 
   await checkAsync('a save that keeps conflicting gives up rather than looping', async () => {

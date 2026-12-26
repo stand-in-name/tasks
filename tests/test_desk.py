@@ -146,7 +146,11 @@ def test_updates_are_marked_read_per_founder(pages):
     pg.click("[data-id=u2] .desk-mark")
     pg.wait_for_function("() => window.__desk.state.pending.length === 0 && window.__desk.state.status === 'idle'")
     assert titles(pg, ".desk-up") == ["Filed corrections", "Found the stall"]
-    assert gh.state("desk-state.json")["read"] == {"gur": {"u2": 1}}
+    first = gh.state("desk-state.json")["read"]["gur"]
+    assert list(first) == ["u2"]
+    # The time he read it, in UTC (the organization's quiet days count from it).
+    at = datetime.fromisoformat(first["u2"].replace("Z", "+00:00"))
+    assert first["u2"].endswith("Z") and abs(datetime.now(timezone.utc) - at) < timedelta(minutes=1)
     pg.click(".desk-filt >> text=Know this")
     assert titles(pg, ".desk-up") == ["Found the stall"]
     pg.click(".desk-filt >> text=Everything")
@@ -156,11 +160,49 @@ def test_updates_are_marked_read_per_founder(pages):
     assert len(titles(pg, ".desk-up.read")) == 3
     pg.click("[data-id=u1] .desk-mark")  # mark unread
     pg.wait_for_function("() => window.__desk.state.pending.length === 0 && window.__desk.state.status === 'idle'")
-    assert gh.state("desk-state.json")["read"] == {"gur": {"u2": 1, "u3": 1}}
+    now = gh.state("desk-state.json")["read"]
+    assert list(now) == ["gur"] and set(now["gur"]) == {"u2", "u3"}
+    assert now["gur"]["u2"] == first["u2"]
     # Gal has read nothing.
     gal = open_desk(pages, gh, "gal")
     gal.click("#list-updates")
     assert len(titles(gal, ".desk-up")) == 3
+
+
+def test_a_read_keeps_its_first_time_through_a_replay(page):
+    got = page.evaluate("""async () => {
+      const { applyStateMutation: apply, sortUpdates } = await import('/desk.js');
+      const T1 = '2026-12-26T10:00:00.000Z', T2 = '2026-12-27T10:00:00.000Z';
+      const read = (ids, at) => ({ op: 'read', who: 'gur', ids, val: true, at });
+      const had = { read: { gur: { old: 1, mine: T1 }, gal: { x: 1 } } };
+      const s = apply(had, read(['old', 'mine', 'new'], T2));
+      const queued = apply(had, { op: 'read', who: 'gur', ids: ['q'], val: true }); // waiting on a phone since an older build
+      const again = apply(apply(s, { op: 'read', who: 'gur', ids: ['mine'], val: false }), read(['mine'], T2));
+      const desk = { updates: ['old', 'mine', 'new', 'not'].map((id) => ({ id, at: T1 })) };
+      return [s.read, queued.read.gur.q, again.read.gur.mine, sortUpdates(desk, s, 'gur').unread.map((u) => u.id)];
+    }""")
+    t1, t2 = "2026-12-26T10:00:00.000Z", "2026-12-27T10:00:00.000Z"
+    assert got == [{"gur": {"old": 1, "mine": t1, "new": t2}, "gal": {"x": 1}}, 1, t2, ["not"]]
+
+
+CANT = "The desk can’t be reached right now."
+
+
+def test_a_later_refresh_that_fails_is_said_and_taken_back(pages):
+    for path in ("desk.json", "desk-state.json"):
+        gh = fake()
+        gh.files["desk-state.json"] = [json.dumps({"version": 1, "answers": {}, "read": {}}), "s0"]
+        pg = open_desk(pages, gh, "gur")
+        assert CANT not in pg.text_content("#dlist")
+        good = gh.files[path]
+        gh.files[path] = ['{"cut off', "s1"]
+        refresh = "() => Promise.all([window.__desk.desk.refresh(), window.__desk.state.refresh()]).then(() => null)"
+        pg.evaluate(refresh)
+        assert pg.text_content("#dlist").count(CANT) == 1, path
+        assert len(titles(pg, ".desk-card")) == 6, "what was there stays"
+        gh.files[path] = good  # the same copy as before: nothing new comes, and the line still goes
+        pg.evaluate(refresh)
+        assert CANT not in pg.text_content("#dlist"), path
 
 
 def test_desk_with_no_file_and_no_token(pages):
@@ -234,7 +276,7 @@ def test_updates_holds_alarms_first_and_the_results_of_his_asks(pages):
     pg.click("#desk-older summary")
     pg.click("#desk-older-read")
     pg.wait_for_function("() => window.__desk.state.pending.length === 0 && window.__desk.state.status === 'idle'")
-    assert gh.state("desk-state.json")["read"]["gur"] == {"old": 1}
+    assert gh.state("desk-state.json")["read"]["gur"].keys() == {"old"}
     # "Seen" takes the result off the board.
     pg.click("[data-task=t_see] .desk-mark")
     pg.wait_for_function("() => window.__tasks.sync.pending.length === 0 && window.__tasks.sync.status === 'idle'")

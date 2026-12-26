@@ -389,6 +389,11 @@ class FakeApi(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != "Bearer good":
             return self._send(401, {})
         s["gets"] += 1
+        if s.get("large"):  # as GitHub does over 1 MB: the file is named, its content left out
+            if "/git/blobs/" not in self.path:
+                return self._send(200, {"sha": s["sha"], "size": 1100000, "encoding": "none", "content": ""})
+            if not self.path.endswith("/git/blobs/" + s["sha"]) or s["large"] != "sent":
+                return self._send(200 if s["large"] == "empty" else 404, {"content": ""})
         sha, text = s["prev"] if s["stale_gets"] and s["prev"] else (s["sha"], s["text"])
         if s["stale_gets"] and s["prev"]:
             s["stale_gets"] -= 1
@@ -444,6 +449,29 @@ def test_api_list_right_after_a_write_waits_for_github_to_catch_up(api):
     run("done", "t_aaa111", env=env)
     out = run("list", env=env).stdout
     assert "map the field" not in out, "list showed a task that was just finished"
+
+
+def test_api_a_file_over_one_megabyte_is_read_by_its_sha(api):
+    state, env = api
+    state["large"] = "sent"
+    before = len(T.deserialize(state["text"])["tasks"])
+    assert "call Dana" in run("list", env=env).stdout
+    run("add", "one more", env=env)
+    assert len(T.deserialize(state["text"])["tasks"]) == before + 1
+
+
+def test_api_a_file_that_cannot_be_read_is_never_written_over(api):
+    state, env = api
+    good = state["text"]
+    for large, text in (("refused", good), ("empty", good), (None, good[:-40]), (None, "null"), (None, "[]")):
+        state.update(large=large, text=text)
+        for cmd in (["list"], ["add", "one more"]):
+            res = run(*cmd, env=env, check=False)
+            assert res.returncode == 1 and "Traceback" not in res.stderr and "tasks.json" in res.stderr, (large, res.stderr)
+        assert state["text"] == text and state["messages"] == []
+    state["text"] = "\n"  # a file with nothing in it is still an empty board
+    run("add", "the first", env=env)
+    assert [t["text"] for t in T.deserialize(state["text"])["tasks"]] == ["the first"]
 
 
 def test_api_rejected_token_says_so(api):
