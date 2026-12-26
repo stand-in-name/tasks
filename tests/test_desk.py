@@ -90,6 +90,19 @@ def test_desk_sorts_by_what_blocks_and_hides_the_lists(pages):
     assert pg.get_attribute("#list-decide", "aria-pressed") == "false"
 
 
+def test_a_desk_over_one_megabyte_shows_its_decisions_and_updates(pages):
+    """d-261226-01: GitHub names a file over 1 MB and leaves its content out, and
+    the app showed an empty desk for two days."""
+    old = [{"id": f"old{i}", "at": ago(24 * 9), "weight": 3, "title": f"Old {i}", "body": "x" * 1000} for i in range(1100)]
+    big = json.dumps({**DESK, "updates": DESK["updates"] + old})
+    assert len(big) > 1024 * 1024
+    gh = FakeGitHub(text=json.dumps({"version": 1, "topics": [], "people": [], "nextNum": 1, "tasks": []}),
+                    files={"desk.json": big})
+    pg = open_desk(pages, gh, "gur")
+    assert pg.text_content("#desk-n") == "3"
+    assert pg.text_content("#up-n") == "3"
+
+
 def test_an_answer_is_saved_under_the_founders_name(pages):
     gh = fake()
     pg = open_desk(pages, gh, "gur")

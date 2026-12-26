@@ -418,6 +418,35 @@ export async function runStore() {
     eq(store.sha, 'S1');
   });
 
+  // GitHub's answer for a file over 1 MB: 200, its sha and size, and no content.
+  const large = (text, blob) => {
+    const calls = [];
+    const fetchImpl = async (url) => {
+      calls.push(url.includes('/git/blobs/') ? 'blob' : 'file');
+      if (url.includes('/git/blobs/')) return blob ? blob(url) : mockRes(200, { sha: 'BIG', content: toBase64(text), encoding: 'base64' });
+      return mockRes(200, { sha: 'BIG', size: 1097797, content: '', encoding: 'none' });
+    };
+    return { calls, store: new GitHubStore({ owner: 'o', repo: 'r', token: 't', fetchImpl }) };
+  };
+  const bigText = JSON.stringify({ ...L.emptyState(), tasks: [{ id: 'a', text: 'שלום', topic: 'inbox', state: 'normal', owner: 'gur', note: '', created: T0 }] });
+
+  await checkAsync('a large file GitHub sends without its content is read whole, by its sha', async () => {
+    const { store, calls } = large(bigText);
+    eq((await store.load()).tasks.map((t) => t.text), ['שלום']);
+    eq(store.sha, 'BIG');
+    eq(calls, ['file', 'blob']);
+    eq(await store.refresh(), null);
+    eq(calls, ['file', 'blob', 'file'], 'an unchanged large file is not downloaded again');
+  });
+
+  await checkAsync('a large file GitHub sends without its content is an error when it can’t be read, never an empty list', async () => {
+    for (const blob of [() => mockRes(500, {}), () => mockRes(404, {}), () => mockRes(200, { sha: 'BIG', content: '' })]) {
+      let caught = null;
+      try { await large(bigText, blob).store.load(); } catch (e) { caught = e; }
+      ok(caught, 'expected an error, got an empty list');
+    }
+  });
+
   await checkAsync('a 401 raises AuthError, not a generic failure', async () => {
     const store = new GitHubStore({ owner: 'o', repo: 'r', token: 'bad', fetchImpl: async () => mockRes(401, {}) });
     let caught = null;

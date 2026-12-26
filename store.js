@@ -4,6 +4,19 @@
 // about. What differs between the lists is the codec: how a file is read and
 // written, and how a change is applied and described.
 
+// ---- part: the app's reading and writing of its files ----
+// Goal: what a founder sees is what the data repo holds, whatever a file's size (d-261226-01: "right now i dont see any
+//   decisions on updates in my app").
+// Principles:
+//   1. A file that could not be read is an error, never an empty list. Why: from 24 to 26 Dec 2026 desk.json was over
+//      1 MB, GitHub sent it with no content, and both founders saw an empty desk with no error (d-261226-01).
+//      Pin: unpinned (start-up's check looks for its own tests; here tests/suite.js, 'a large file GitHub sends ...')
+//   2. A write never lands on a copy it didn't see. Why: two founders and the clerk write the same files.
+//      Pin: unpinned (as above; here tests/suite.js, 'a conflicting save reloads ...')
+// Choices: none (nothing a founder chose)
+// Readers: sync.js, app.js, people.js and desk.js of this repo (each list the app shows)
+// ----
+
 import { deserialize, serialize, emptyState, applyAll, applyMutation } from './logic.js';
 
 export const API = 'https://api.github.com';
@@ -59,22 +72,36 @@ export class GitHubStore {
     };
   }
 
-  async _get() {
+  async _read(url) {
     let res;
     try {
-      res = await this.fetch(`${this.url}?ref=${encodeURIComponent(this.branch)}&t=${this.now()}`, {
-        headers: this.headers(),
-        cache: 'no-store',
-      });
+      res = await this.fetch(url, { headers: this.headers(), cache: 'no-store' });
     } catch (e) {
       throw new OfflineError(e.message);
     }
     if (res.status === 401 || res.status === 403) throw new AuthError(`GitHub rejected the token (${res.status})`);
+    return res;
+  }
+
+  // `known` is the sha of the copy the caller already holds: a large file that
+  // has not changed is not downloaded again, and its state comes back null.
+  async _get(known = null) {
     const c = this.codec;
+    const res = await this._read(`${this.url}?ref=${encodeURIComponent(this.branch)}&t=${this.now()}`);
     if (res.status === 404) return { sha: null, state: c.emptyState() }; // first run: no file yet
     if (!res.ok) throw new Error(`GitHub load failed: ${res.status}`);
     const body = await res.json();
-    return { sha: body.sha, state: c.deserialize(fromBase64(body.content)) || c.emptyState() };
+    let content = body.content;
+    if (!content && body.size !== 0) {
+      // Over 1 MB this address answers 200 with no content (`encoding: none`).
+      // The file itself is then read by its sha, so it is the very copy named.
+      if (known && body.sha === known) return { sha: body.sha, state: null };
+      const blob = await this._read(`${this.api}/repos/${this.owner}/${this.repo}/git/blobs/${body.sha}`);
+      if (!blob.ok) throw new Error(`GitHub load failed: ${blob.status}`);
+      content = (await blob.json()).content;
+      if (!content) throw new Error('GitHub load failed: the file came back with no content');
+    }
+    return { sha: body.sha, state: c.deserialize(fromBase64(content)) || c.emptyState() };
   }
 
   async load() {
@@ -86,7 +113,7 @@ export class GitHubStore {
   // Polls for the other person's changes. Returns the new state, or null when
   // nothing changed or the copy GitHub served predates our own last write.
   async refresh() {
-    const { sha, state } = await this._get();
+    const { sha, state } = await this._get(this.sha);
     if (sha === this.sha) return null;
     const at = this.replaced.get(sha);
     if (at !== undefined && this.now() - at < STALE_WINDOW_MS) return null;

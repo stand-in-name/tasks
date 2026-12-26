@@ -223,6 +223,12 @@ class FakeGitHub:
             if h.headers.get("Authorization") != f"Bearer {self.token}":
                 return self._send(h, 401, {"message": "Bad credentials"})
             url = h.path.split("?", 1)[0]
+            if "/git/blobs/" in url:
+                want = url.rsplit("/", 1)[1]
+                text = next((t for t, s in self.files.values() if s == want), None)
+                if text is None:
+                    return self._send(h, 404, {"message": "Not Found"})
+                return self._send(h, 200, {"sha": want, "encoding": "base64", "content": base64.b64encode(text.encode("utf-8")).decode("ascii")})
             path = url.split("/contents/", 1)[1] if "/contents/" in url else "tasks.json"
             text, sha = self.files.get(path, [None, None])
             if h.command == "GET":
@@ -231,6 +237,9 @@ class FakeGitHub:
                     sha, text = self.prev[path]
                 if text is None:
                     return self._send(h, 404, {"message": "Not Found"})
+                size = len(text.encode("utf-8"))
+                if size > 1024 * 1024:  # as GitHub does: the file is named, its content left out
+                    return self._send(h, 200, {"sha": sha, "size": size, "encoding": "none", "content": ""})
                 return self._send(h, 200, {"sha": sha, "content": base64.b64encode(text.encode("utf-8")).decode("ascii")})
             body = json.loads(h.rfile.read(int(h.headers["Content-Length"])))
             if (body.get("sha") or None) != sha:
