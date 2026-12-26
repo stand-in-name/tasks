@@ -534,6 +534,7 @@ class GitBackend:
         raise BoardError("gave up after repeated push conflicts; nothing was saved")
 
 
+# part: the app's reading and writing of its files (head in ../store.js)
 class ApiBackend:
     # TASKS_API exists for the tests, which point it at a local stand-in.
     API = os.environ.get("TASKS_API", "https://api.github.com")
@@ -608,8 +609,19 @@ class ApiBackend:
             if not stale or body.get("sha") != stale or time.time() > deadline:
                 break
             time.sleep(0.4)
-        text = base64.b64decode(body["content"]).decode("utf-8")
-        return self.codec.deserialize(text) or self.codec.empty_state(), body.get("sha")
+        sha, content = body.get("sha"), body.get("content")
+        if not content and body.get("size") != 0:
+            # Over 1 MB GitHub names the file and leaves its content out; it is
+            # then read by its sha. Mirrors _get in store.js.
+            status, blob = self._request("GET", f"{self.API}/repos/{self.repo}/git/blobs/{sha}")
+            content = blob.get("content")
+            if status != 200 or not content:
+                raise BoardError(f"GitHub read failed ({status}): {self.path} came without its content")
+        text = base64.b64decode(content or "").decode("utf-8-sig")
+        state = self.codec.deserialize(text)
+        if state is None and text.strip():
+            raise BoardError(f"{self.path} in {self.repo} is not a valid {self.codec.label} file")
+        return state or self.codec.empty_state(), sha
 
     def load(self):
         return self._get()[0]

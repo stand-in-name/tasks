@@ -8,6 +8,7 @@
 // The clerk decides what is worth a notification and sends it; this module
 // only turns a device on or off. See the data repo's CLAUDE.md.
 
+// part: the app's reading and writing of its files (head in store.js)
 import { GitHubStore } from './store.js';
 
 const KEY_PATH = 'push/key.json';
@@ -51,6 +52,7 @@ export const SUBS_CODEC = {
 const WHOLE = {
   ...json,
   emptyState: () => null,
+  brokenIsEmpty: true, // a broken key is asked for again, a broken note is written over
   applyMutation: (s) => s,
   applyAll: (s) => s,
   commitMessage: (ms) => (ms[0] && ms[0].message) || 'desk: a note for the clerk',

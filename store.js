@@ -10,11 +10,13 @@
 // Principles:
 //   1. A file that could not be read is an error, never an empty list. Why: from 24 to 26 Dec 2026 desk.json was over
 //      1 MB, GitHub sent it with no content, and both founders saw an empty desk with no error (d-261226-01).
-//      Pin: unpinned (start-up's check looks for its own tests; here tests/suite.js, 'a large file GitHub sends ...')
+//      Pin: unpinned (start-up's check looks for its own tests; here tests/suite.js, 'a large file GitHub sends ...'
+//      and 'a file that can’t be parsed ...')
 //   2. A write never lands on a copy it didn't see. Why: two founders and the clerk write the same files.
-//      Pin: unpinned (as above; here tests/suite.js, 'a conflicting save reloads ...')
+//      Pin: unpinned (as above; here tests/suite.js, 'a conflicting save reloads ...' and 'a save whose retry fails ...')
 // Choices: none (nothing a founder chose)
-// Readers: sync.js, app.js, people.js and desk.js of this repo (each list the app shows)
+// Readers: sync.js, app.js, people.js and desk.js of this repo (each list the app shows); dash.js and push.js (the
+//   files they read with a codec of their own); tools/tasks.py (the same rules in Python, for tools/people.py too)
 // ----
 
 import { deserialize, serialize, emptyState, applyAll, applyMutation } from './logic.js';
@@ -101,7 +103,13 @@ export class GitHubStore {
       content = (await blob.json()).content;
       if (!content) throw new Error('GitHub load failed: the file came back with no content');
     }
-    return { sha: body.sha, state: c.deserialize(fromBase64(content)) || c.emptyState() };
+    const text = fromBase64(content);
+    const state = c.deserialize(text);
+    // Only a file with nothing in it is an empty list: a save would write the
+    // empty list over anything else. A codec whose file is never merged into
+    // says `brokenIsEmpty`.
+    if (!state && text.trim() && !c.brokenIsEmpty) throw new Error(`GitHub load failed: ${this.path} can't be parsed`);
+    return { sha: body.sha, state: state || c.emptyState() };
   }
 
   async load() {
@@ -124,7 +132,19 @@ export class GitHubStore {
   // Writes `state`. If the remote moved underneath us (409/422 on a stale sha),
   // reload and replay `mutations` on top of the fresh state instead of
   // clobbering it, then retry. This is why every UI action is a mutation.
-  async save(state, mutations = [], attempt = 0) {
+  async save(state, mutations = []) {
+    const held = this.sha;
+    try {
+      return await this._save(state, mutations, 0);
+    } catch (e) {
+      // The reloaded copy goes with this failed save, and the caller never saw
+      // it: with its sha, the next save would write over the other's change.
+      this.sha = held;
+      throw e;
+    }
+  }
+
+  async _save(state, mutations, attempt) {
     const c = this.codec;
     const payload = {
       message: c.commitMessage(mutations),
@@ -152,7 +172,7 @@ export class GitHubStore {
       await sleep(this.retryDelays[attempt]);
       const fresh = await this.load();
       const merged = c.applyAll(fresh, mutations);
-      return this.save(merged, mutations, attempt + 1);
+      return this._save(merged, mutations, attempt + 1);
     }
 
     if (!res.ok) throw new Error(`GitHub save failed: ${res.status}`);

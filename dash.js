@@ -15,6 +15,7 @@ import { renderWaste, wasteModel } from './waste.js';
 const bag = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const arr = (v) => (Array.isArray(v) ? v : []);
 
+// part: the app's reading and writing of its files (head in store.js)
 export const STATUS_PATH = 'status.json';
 
 export const STATUS_CODEC = {
@@ -34,6 +35,7 @@ export const STATUS_CODEC = {
       return null;
     }
   },
+  brokenIsEmpty: true, // a status that can't be parsed is no status, and the Org page says so
   serialize: (s) => JSON.stringify(s) + '\n', // only ever for this device's own copy
   // Read-only here: nothing is ever applied or saved.
   applyMutation: (s) => s,

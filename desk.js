@@ -15,6 +15,7 @@
 // This module wires itself in and leaves app.js alone: it shows and hides its
 // own <main>, and a body attribute hides the task list while it is open.
 
+// part: the app's reading and writing of its files (head in store.js)
 import { GitHubStore, LocalStore } from './store.js';
 import { Sync } from './sync.js';
 import { createPush, deviceName } from './push.js';
@@ -70,7 +71,7 @@ export function applyStateMutation(state, m) {
   } else if (m.op === 'read') {
     const mine = { ...s.read[m.who] };
     for (const id of m.ids || []) {
-      if (m.val) mine[id] = 1;
+      if (m.val) mine[id] = mine[id] || m.at || 1; // when he first read it; 1 from a build before 26 Dec 2026
       else delete mine[id];
     }
     s.read[m.who] = mine;
@@ -279,6 +280,18 @@ function boot() {
   let state;
   let status;
   let builds;
+  // The files whose last read or save failed. Kept through a save under way, and
+  // while a change that failed still waits though a read came through, so the
+  // line that says it doesn't blink at every try.
+  const lost = new Set();
+  function noteLost(s) {
+    if (s.status === 'saving' || s.status === 'loading') return;
+    const bad = s.status !== 'idle';
+    if (!bad && s.pending.length) return; // the save tried next will tell
+    if (bad === lost.has(s)) return;
+    if (bad) lost.add(s); else lost.delete(s);
+    render();
+  }
   function start() {
     const pending = state ? state.pending : null;
     desk = makeSync(DESK_PATH, DESK_CODEC, { mirror: 'desk.mirror', queue: 'desk.queue' }, 'desk.local');
@@ -286,6 +299,7 @@ function boot() {
     status = makeSync(STATUS_PATH, STATUS_CODEC, { mirror: 'desk.status.mirror', queue: 'desk.status.queue' }, 'desk.status.local');
     if (pending) state.pending = pending;
     for (const s of [desk, state, status]) s.addEventListener('state', render);
+    for (const s of [desk, state]) s.addEventListener('status', () => noteLost(s));
     desk.addEventListener('state', () => { if (desk.loaded) heard.desk = Date.now(); });
     state.addEventListener('state', () => { if (state.loaded) heard.state = Date.now(); });
     builds = makeSync(BUILDS_PATH, BUILDS_CODEC, { mirror: 'desk.builds.mirror', queue: 'desk.builds.queue' }, 'desk.builds.local');
@@ -567,7 +581,7 @@ function boot() {
     }
     if (!connected()) out.push(h('p', { class: 'desk-note', text: 'Not connected to GitHub yet. Tap ⚙ above, pick who you are and paste your token.' }));
     else if (!me()) out.push(h('p', { class: 'desk-note', text: 'Tap ⚙ above and pick who you are, so your answers are saved under your name.' }));
-    if (connected() && !desk.loaded && desk.status !== 'loading') out.push(h('p', { class: 'desk-note', text: 'The desk can’t be reached right now. What you see may be out of date.' }));
+    if (connected() && (lost.has(desk) || lost.has(state))) out.push(h('p', { class: 'desk-note', text: 'The desk can’t be reached right now. What you see may be out of date.' }));
     return out;
   }
 
@@ -776,7 +790,7 @@ function boot() {
     const alarms = shown.filter((x) => x.alarm && !u.read[x.id]);
     const rest = shown.filter((x) => !alarms.includes(x));
     const canMark = who ? shown.filter((x) => !u.read[x.id]) : [];
-    const markRead = (ids, val) => state.apply({ op: 'read', who, ids, val });
+    const markRead = (ids, val) => state.apply({ op: 'read', who, ids, val, at: new Date().toISOString() });
 
     const kids = [];
     if (alarms.length) kids.push(band('Alarms', 1, ''), cards(alarms.map((x) => upCard(x, u, who, markRead))));
