@@ -280,12 +280,14 @@ function boot() {
   let state;
   let status;
   let builds;
-  // The files whose last read or save failed. Kept through a save under way, so
-  // the line that says it doesn't blink at every try.
+  // The files whose last read or save failed. Kept through a save under way, and
+  // while a change that failed still waits though a read came through, so the
+  // line that says it doesn't blink at every try.
   const lost = new Set();
   function noteLost(s) {
     if (s.status === 'saving' || s.status === 'loading') return;
     const bad = s.status !== 'idle';
+    if (!bad && s.pending.length) return; // the save tried next will tell
     if (bad === lost.has(s)) return;
     if (bad) lost.add(s); else lost.delete(s);
     render();

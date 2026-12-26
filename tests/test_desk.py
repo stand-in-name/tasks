@@ -205,6 +205,29 @@ def test_a_later_refresh_that_fails_is_said_and_taken_back(pages):
         assert CANT not in pg.text_content("#dlist"), path
 
 
+def test_the_line_stays_still_while_only_the_save_fails(pages):
+    gh = fake()
+    pg = open_desk(pages, gh, "gur")
+    pg.evaluate("""() => {
+      const f = window.fetch;
+      window.__refuse = true;
+      window.fetch = (u, i) => (window.__refuse && i && i.method === 'PUT' ? Promise.resolve(new Response('{}', { status: 403 })) : f(u, i));
+      window.__line = [];
+      const has = () => document.querySelector('#dlist').textContent.includes('be reached right now');
+      new MutationObserver(() => { if (window.__line.at(-1) !== has()) window.__line.push(has()); }).observe(document.querySelector('#dlist'), { childList: true });
+      window.__desk.state.apply({ op: 'read', who: 'gur', ids: ['u1'], val: true, at: '2026-12-26T10:00:00.000Z' });
+    }""")
+    failed = "() => window.__desk.state.status !== 'idle' && window.__desk.state.status !== 'saving'"
+    pg.wait_for_function(failed)
+    for _ in range(3):  # the read comes through each time, the save doesn't
+        pg.evaluate("() => window.__desk.state.refresh().then(() => null)")
+        pg.wait_for_function(failed)
+    assert pg.evaluate("() => window.__line") == [False, True], "said once, and it stays"
+    pg.evaluate("() => { window.__refuse = false; return window.__desk.state.refresh().then(() => null); }")
+    pg.wait_for_function("() => !window.__desk.state.pending.length && window.__desk.state.status === 'idle'")
+    assert CANT not in pg.text_content("#dlist")
+
+
 def test_desk_with_no_file_and_no_token(pages):
     pg = pages.open(storage={"tasks.me": "gur"})
     pg.wait_for_function("() => !!window.__desk")
